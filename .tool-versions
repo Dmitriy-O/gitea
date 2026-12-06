@@ -1,0 +1,3 @@
+terraform 1.16.2
+terragrunt 1.1.6
+packer 1.16.3
