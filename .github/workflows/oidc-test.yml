@@ -1,0 +1,51 @@
+name: AWS OIDC Authentication Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  verify-aws-identity:
+    name: Verify AWS OIDC authentication
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    if: github.ref == 'refs/heads/main'
+
+    steps:
+      - name: Configure AWS credentials through OIDC
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::047472448571:role/gitea-apply-dev
+          aws-region: us-east-1
+          role-session-name: gitea-oidc-${{ github.run_id }}
+          role-duration-seconds: 900
+          allowed-account-ids: "047472448571"
+
+      - name: Verify AWS identity
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          IDENTITY=$(aws sts get-caller-identity --output json)
+
+          ACCOUNT_ID=$(jq -r '.Account' <<< "$IDENTITY")
+          ROLE_ARN=$(jq -r '.Arn' <<< "$IDENTITY")
+
+          echo "AWS Account: $ACCOUNT_ID"
+          echo "Assumed role: $ROLE_ARN"
+
+          if [[ "$ACCOUNT_ID" != "047472448571" ]]; then
+            echo "Unexpected AWS account"
+            exit 1
+          fi
+
+          if [[ "$ROLE_ARN" != arn:aws:sts::047472448571:assumed-role/gitea-apply-dev/* ]]; then
+            echo "Unexpected IAM role"
+            exit 1
+          fi
+
+          echo "AWS OIDC authentication verified successfully."
