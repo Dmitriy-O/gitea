@@ -19,7 +19,7 @@ without storing long-lived AWS access keys in GitHub Secrets.
 
 | Role | Authorized GitHub context |
 |------|---------------------------|
-| gitea-plan | Pull request |
+| gitea-plan | Protected plan environment |
 | gitea-apply-dev | Main branch |
 | gitea-apply-prod | Production environment |
 
@@ -28,6 +28,7 @@ without storing long-lived AWS access keys in GitHub Secrets.
 | Name | Type | Required |
 |------|------|----------|
 | project_name | string | Yes |
+| state_bucket_name | string | Yes |
 | github_owner | string | Yes |
 | github_repository | string | Yes |
 | github_owner_id | string | Yes |
@@ -86,3 +87,67 @@ Untrusted pull request code must not receive AWS credentials.
 
 IAM resource permissions are managed separately from role trust
 relationships.
+
+## Terraform State Permissions
+
+Each GitHub Actions role has a dedicated inline IAM policy
+restricting access to environment-specific Terraform state.
+
+| Permission | Plan | Apply Dev | Apply Prod |
+|------------|------|-----------|------------|
+| Read dev state | Yes | Yes | No |
+| Write dev state | No | Yes | No |
+| Read prod state | Yes | No | Yes |
+| Write prod state | No | No | Yes |
+| Delete state | No | No | No |
+| Manage dev locks | Yes | Yes | No |
+| Manage prod locks | Yes | No | Yes |
+| Access bootstrap state | No | No | No |
+
+Terraform native S3 locking requires GetObject, PutObject
+and DeleteObject permissions on the corresponding .tflock
+objects.
+
+State files do not receive DeleteObject permissions.
+
+## GitHub Environments
+
+The plan and prod roles use environment-scoped OIDC subjects.
+
+The production environment requires manual approval and
+must restrict deployments to the main branch.
+
+The plan environment must prevent untrusted code from
+obtaining AWS credentials.
+
+The development role uses the main branch OIDC subject.
+
+## Access Verification
+
+Workflow:
+
+.github/workflows/oidc-access-test.yml
+
+The workflow supports manual execution for:
+
+- plan
+- apply-dev
+- apply-prod
+
+It verifies:
+
+- AWS OIDC authentication.
+- Expected AWS account and role.
+- Authorized S3 prefix listing.
+- Unauthorized cross-environment prefix listing.
+- Restricted bootstrap prefix listing.
+
+Object-level state permissions require separate verification.
+
+## Infrastructure Permissions
+
+State access policies are separate from permissions required
+to provision application infrastructure.
+
+Additional service permissions are introduced alongside
+their respective infrastructure components.
