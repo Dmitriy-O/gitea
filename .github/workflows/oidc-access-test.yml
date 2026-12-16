@@ -1,0 +1,152 @@
+name: AWS OIDC Access Verification
+
+on:
+  workflow_dispatch:
+    inputs:
+      role:
+        description: IAM role to verify
+        required: true
+        type: choice
+        options:
+          - plan
+          - apply-dev
+          - apply-prod
+
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: us-east-1
+  AWS_ACCOUNT_ID: "047472448571"
+  STATE_BUCKET: gitea-047472448571-tfstate-us-east-1
+
+jobs:
+  verify-dev:
+    if: github.ref == 'refs/heads/main' && inputs.role == 'apply-dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          role-to-assume: arn:aws:iam::047472448571:role/gitea-apply-dev
+          aws-region: us-east-1
+          role-session-name: gitea-verify-${{ github.run_id }}
+          role-duration-seconds: 900
+          allowed-account-ids: "047472448571"
+
+      - name: Verify development access
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          ARN=$(aws sts get-caller-identity --query Arn --output text)
+
+          echo "Identity: $ARN"
+
+          [[ "$ARN" == arn:aws:sts::047472448571:assumed-role/gitea-apply-dev/* ]]
+
+          aws s3api list-objects-v2 \
+            --bucket "$STATE_BUCKET" \
+            --prefix environments/dev/ \
+            --max-keys 1 \
+            --query KeyCount \
+            --output text
+
+          for prefix in environments/prod/ bootstrap/; do
+            if result=$(aws s3api list-objects-v2 \
+              --bucket "$STATE_BUCKET" \
+              --prefix "$prefix" \
+              --max-keys 1 2>&1); then
+
+              echo "::error::Unexpected access to $prefix"
+              exit 1
+            fi
+
+            if [[ "$result" != *"AccessDenied"* ]]; then
+              echo "::error::Unexpected AWS error for $prefix"
+              exit 1
+            fi
+
+            echo "PASS: Access denied to $prefix"
+          done
+
+          echo "Development access verified."
+
+  verify-protected:
+    if: github.ref == 'refs/heads/main' && inputs.role != 'apply-dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    environment: ${{ inputs.role == 'plan' && 'plan' || 'prod' }}
+
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          role-to-assume: arn:aws:iam::047472448571:role/gitea-${{ inputs.role }}
+          aws-region: us-east-1
+          role-session-name: gitea-verify-${{ github.run_id }}
+          role-duration-seconds: 900
+          allowed-account-ids: "047472448571"
+
+      - name: Verify protected role access
+        shell: bash
+        env:
+          ROLE: ${{ inputs.role }}
+        run: |
+          set -Eeuo pipefail
+
+          ARN=$(aws sts get-caller-identity --query Arn --output text)
+
+          echo "Identity: $ARN"
+
+          [[ "$ARN" == "arn:aws:sts::047472448571:assumed-role/gitea-${ROLE}/"* ]]
+
+          if [[ "$ROLE" == "plan" ]]; then
+            allowed=(environments/dev/ environments/prod/)
+            denied=(bootstrap/)
+          else
+            allowed=(environments/prod/)
+            denied=(environments/dev/ bootstrap/)
+          fi
+
+          for prefix in "${allowed[@]}"; do
+            aws s3api list-objects-v2 \
+              --bucket "$STATE_BUCKET" \
+              --prefix "$prefix" \
+              --max-keys 1 \
+              --query KeyCount \
+              --output text
+
+            echo "PASS: Access allowed to $prefix"
+          done
+
+          for prefix in "${denied[@]}"; do
+            if result=$(aws s3api list-objects-v2 \
+              --bucket "$STATE_BUCKET" \
+              --prefix "$prefix" \
+              --max-keys 1 2>&1); then
+
+              echo "::error::Unexpected access to $prefix"
+              exit 1
+            fi
+
+            if [[ "$result" != *"AccessDenied"* ]]; then
+              echo "::error::Unexpected AWS error for $prefix"
+              exit 1
+            fi
+
+            echo "PASS: Access denied to $prefix"
+          done
+
+          echo "Protected role access verified."
