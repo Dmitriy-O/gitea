@@ -75,3 +75,22 @@ variable "github_repository_id" {
     error_message = "GitHub repository ID must be numeric."
   }
 }
+
+variable "state_bucket_name" {
+  description = "Name of the S3 bucket used for Terraform remote state."
+  type        = string
+  nullable    = false
+
+  validation {
+    condition = (
+      length(var.state_bucket_name) >= 3 &&
+      length(var.state_bucket_name) <= 63 &&
+      can(regex(
+        "^[a-z0-9][a-z0-9-]*[a-z0-9]$",
+        var.state_bucket_name
+      ))
+    )
+
+    error_message = "The state bucket name must follow the project S3 naming convention."
+  }
+}

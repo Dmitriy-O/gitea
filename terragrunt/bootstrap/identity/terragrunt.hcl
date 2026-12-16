@@ -1,5 +1,6 @@
 include "root" {
-  path = find_in_parent_folders("root.hcl")
+  path   = find_in_parent_folders("root.hcl")
+  expose = true
 }
 
 terraform {
@@ -12,4 +13,6 @@ inputs = {
   github_repository    = "gitea"
   github_owner_id      = "104278212"
   github_repository_id = "1495544476"
+
+  state_bucket_name = include.root.locals.state_bucket_name
 }

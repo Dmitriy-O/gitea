@@ -8,7 +8,7 @@ locals {
 
   github_roles = {
     plan = {
-      subject     = "pull_request"
+      subject     = "environment:plan"
       description = "GitHub Actions Terraform plan role."
     }
 
@@ -22,4 +22,23 @@ locals {
       description = "GitHub Actions production deployment role."
     }
   }
+
+  state_access = {
+    plan = {
+      environments = ["dev", "prod"]
+      writable     = false
+    }
+
+    apply-dev = {
+      environments = ["dev"]
+      writable     = true
+    }
+
+    apply-prod = {
+      environments = ["prod"]
+      writable     = true
+    }
+  }
+
+  state_bucket_arn = "arn:aws:s3:::${var.state_bucket_name}"
 }
