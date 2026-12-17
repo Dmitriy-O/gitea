@@ -1,0 +1,168 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadNetworkSecurityResources",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DescribeSecurityGroups",
+        "ec2:DescribeSecurityGroupRules",
+        "ec2:DescribeSecurityGroupReferences",
+        "ec2:DescribeVpcEndpoints",
+        "ec2:DescribeVpcEndpointServices",
+        "ec2:DescribeVpcEndpointConnections",
+        "ec2:DescribePrefixLists",
+        "ec2:DescribeManagedPrefixLists",
+        "ec2:DescribeRouteTables",
+        "ec2:DescribeNetworkInterfaces",
+        "ec2:DescribeTags",
+        "ec2:DescribeVpcs"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "us-east-1"
+        }
+      }
+    },
+    {
+      "Sid": "CreateTaggedSecurityGroups",
+      "Effect": "Allow",
+      "Action": "ec2:CreateSecurityGroup",
+      "Resource": "arn:aws:ec2:us-east-1:047472448571:security-group/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/Project": "gitea",
+          "aws:RequestTag/Environment": "dev",
+          "aws:RequestTag/ManagedBy": "Terraform"
+        }
+      }
+    },
+    {
+      "Sid": "UseGiteaDevVpc",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:CreateSecurityGroup",
+        "ec2:CreateVpcEndpoint"
+      ],
+      "Resource": "arn:aws:ec2:us-east-1:047472448571:vpc/*",
+      "Condition": {
+        "StringEquals": {
+          "ec2:ResourceTag/Project": "gitea",
+          "ec2:ResourceTag/Environment": "dev"
+        }
+      }
+    },
+    {
+      "Sid": "ManageGiteaSecurityGroups",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DeleteSecurityGroup",
+        "ec2:AuthorizeSecurityGroupIngress",
+        "ec2:AuthorizeSecurityGroupEgress",
+        "ec2:RevokeSecurityGroupIngress",
+        "ec2:RevokeSecurityGroupEgress",
+        "ec2:ModifySecurityGroupRules"
+      ],
+      "Resource": "arn:aws:ec2:us-east-1:047472448571:security-group/*",
+      "Condition": {
+        "StringEquals": {
+          "ec2:ResourceTag/Project": "gitea",
+          "ec2:ResourceTag/Environment": "dev"
+        }
+      }
+    },
+    {
+      "Sid": "CreateGiteaSecurityGroupRules",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:AuthorizeSecurityGroupIngress",
+        "ec2:AuthorizeSecurityGroupEgress"
+      ],
+      "Resource": "arn:aws:ec2:us-east-1:047472448571:security-group-rule/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/Project": "gitea",
+          "aws:RequestTag/Environment": "dev"
+        }
+      }
+    },
+    {
+      "Sid": "ModifyGiteaSecurityGroupRules",
+      "Effect": "Allow",
+      "Action": "ec2:ModifySecurityGroupRules",
+      "Resource": "arn:aws:ec2:us-east-1:047472448571:security-group-rule/*",
+      "Condition": {
+        "StringEquals": {
+          "ec2:ResourceTag/Project": "gitea",
+          "ec2:ResourceTag/Environment": "dev"
+        }
+      }
+    },
+    {
+      "Sid": "CreateS3GatewayEndpoint",
+      "Effect": "Allow",
+      "Action": "ec2:CreateVpcEndpoint",
+      "Resource": "arn:aws:ec2:us-east-1:047472448571:vpc-endpoint/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/Project": "gitea",
+          "aws:RequestTag/Environment": "dev",
+          "ec2:VpceServiceName": "com.amazonaws.us-east-1.s3"
+        }
+      }
+    },
+    {
+      "Sid": "UseGiteaRouteTables",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:CreateVpcEndpoint",
+        "ec2:ModifyVpcEndpoint"
+      ],
+      "Resource": "arn:aws:ec2:us-east-1:047472448571:route-table/*",
+      "Condition": {
+        "StringEquals": {
+          "ec2:ResourceTag/Project": "gitea",
+          "ec2:ResourceTag/Environment": "dev"
+        }
+      }
+    },
+    {
+      "Sid": "ManageGiteaVpcEndpoints",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:ModifyVpcEndpoint",
+        "ec2:DeleteVpcEndpoints"
+      ],
+      "Resource": "arn:aws:ec2:us-east-1:047472448571:vpc-endpoint/*",
+      "Condition": {
+        "StringEquals": {
+          "ec2:ResourceTag/Project": "gitea",
+          "ec2:ResourceTag/Environment": "dev"
+        }
+      }
+    },
+    {
+      "Sid": "TagNewSecurityResources",
+      "Effect": "Allow",
+      "Action": "ec2:CreateTags",
+      "Resource": [
+        "arn:aws:ec2:us-east-1:047472448571:security-group/*",
+        "arn:aws:ec2:us-east-1:047472448571:security-group-rule/*",
+        "arn:aws:ec2:us-east-1:047472448571:vpc-endpoint/*"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "ec2:CreateAction": [
+            "CreateSecurityGroup",
+            "AuthorizeSecurityGroupIngress",
+            "AuthorizeSecurityGroupEgress",
+            "CreateVpcEndpoint"
+          ],
+          "aws:RequestTag/Project": "gitea",
+          "aws:RequestTag/Environment": "dev"
+        }
+      }
+    }
+  ]
+}

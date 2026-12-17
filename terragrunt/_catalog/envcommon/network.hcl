@@ -13,4 +13,5 @@ inputs = {
   environment        = local.env.environment
   vpc_cidr           = local.env.vpc_cidr
   availability_zones = local.env.availability_zones
+  nat_mode           = local.env.nat_mode
 }

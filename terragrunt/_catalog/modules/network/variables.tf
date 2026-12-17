@@ -52,3 +52,18 @@ variable "availability_zones" {
     error_message = "Provide two distinct availability zones in us-east-1."
   }
 }
+
+variable "nat_mode" {
+  description = "NAT deployment strategy: disabled, single or per_az."
+  type        = string
+  default     = "disabled"
+
+  validation {
+    condition = contains(
+      ["disabled", "single", "per_az"],
+      var.nat_mode
+    )
+
+    error_message = "NAT mode must be disabled, single or per_az."
+  }
+}

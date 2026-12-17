@@ -72,3 +72,37 @@ output "subnet_cidrs" {
     key => subnet.cidr_block
   }
 }
+
+output "s3_endpoint_id" {
+  description = "S3 Gateway VPC Endpoint ID."
+  value       = aws_vpc_endpoint.s3.id
+}
+
+output "s3_prefix_list_id" {
+  description = "AWS-managed prefix list for regional S3 access."
+  value       = aws_vpc_endpoint.s3.prefix_list_id
+}
+
+
+output "nat_gateway_ids" {
+  description = "NAT Gateway IDs by availability zone."
+
+  value = {
+    for az, nat in aws_nat_gateway.this :
+    az => nat.id
+  }
+}
+
+output "nat_public_ips" {
+  description = "NAT Gateway public IPv4 addresses."
+
+  value = {
+    for az, eip in aws_eip.nat :
+    az => eip.public_ip
+  }
+}
+
+output "nat_mode" {
+  description = "Configured NAT deployment strategy."
+  value       = var.nat_mode
+}
