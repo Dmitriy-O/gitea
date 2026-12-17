@@ -1,0 +1,70 @@
+locals {
+  env = read_terragrunt_config(
+    find_in_parent_folders("env.hcl")
+  ).locals
+
+  cache_config = {
+    dev = {
+      node_type                = "cache.t4g.micro"
+      replica_count            = 0
+      snapshot_retention_limit = 0
+    }
+
+    prod = {
+      node_type                = "cache.t4g.small"
+      replica_count            = 1
+      snapshot_retention_limit = 7
+    }
+  }
+
+  config = local.cache_config[local.env.environment]
+}
+
+terraform {
+  source = "${get_repo_root()}/terragrunt/_catalog/modules//cache"
+}
+
+dependency "network" {
+  config_path = "../network"
+
+  mock_outputs = {
+    database_subnet_ids = [
+      "subnet-0123456789abcdef0",
+      "subnet-0123456789abcdef1"
+    ]
+  }
+
+  mock_outputs_allowed_terraform_commands = [
+    "validate",
+    "plan",
+  ]
+}
+
+dependency "security_groups" {
+  config_path = "../security-groups"
+
+  mock_outputs = {
+    redis_security_group_id = "sg-0123456789abcdef0"
+  }
+
+  mock_outputs_allowed_terraform_commands = [
+    "validate",
+    "plan",
+  ]
+}
+
+inputs = {
+  project_name = "gitea"
+  environment  = local.env.environment
+
+  engine_version = "8.2"
+
+  subnet_ids        = dependency.network.outputs.database_subnet_ids
+  security_group_id = dependency.security_groups.outputs.redis_security_group_id
+
+  node_type                = local.config.node_type
+  replica_count            = local.config.replica_count
+  snapshot_retention_limit = local.config.snapshot_retention_limit
+
+  auth_token_version = 1
+}
