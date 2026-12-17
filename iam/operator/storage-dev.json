@@ -1,0 +1,169 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadEFSResources",
+      "Effect": "Allow",
+      "Action": [
+        "elasticfilesystem:DescribeFileSystems",
+        "elasticfilesystem:DescribeFileSystemPolicy",
+        "elasticfilesystem:DescribeMountTargets",
+        "elasticfilesystem:DescribeMountTargetSecurityGroups",
+        "elasticfilesystem:DescribeAccessPoints",
+        "elasticfilesystem:DescribeBackupPolicy",
+        "elasticfilesystem:DescribeLifecycleConfiguration",
+        "elasticfilesystem:ListTagsForResource"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "us-east-1"
+        }
+      }
+    },
+    {
+      "Sid": "CreateEncryptedGiteaDevEFS",
+      "Effect": "Allow",
+      "Action": "elasticfilesystem:CreateFileSystem",
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "us-east-1",
+          "aws:RequestTag/Project": "gitea",
+          "aws:RequestTag/Environment": "dev",
+          "aws:RequestTag/ManagedBy": "Terraform"
+        },
+        "Bool": {
+          "elasticfilesystem:Encrypted": "true"
+        }
+      }
+    },
+    {
+      "Sid": "ManageGiteaDevEFS",
+      "Effect": "Allow",
+      "Action": [
+        "elasticfilesystem:DeleteFileSystem",
+        "elasticfilesystem:CreateMountTarget",
+        "elasticfilesystem:DeleteMountTarget",
+        "elasticfilesystem:ModifyMountTargetSecurityGroups",
+        "elasticfilesystem:PutFileSystemPolicy",
+        "elasticfilesystem:DeleteFileSystemPolicy"
+      ],
+      "Resource": "arn:aws:elasticfilesystem:us-east-1:047472448571:file-system/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:ResourceTag/Project": "gitea",
+          "aws:ResourceTag/Environment": "dev"
+        }
+      }
+    },
+    {
+      "Sid": "CreateGiteaDevAccessPoint",
+      "Effect": "Allow",
+      "Action": "elasticfilesystem:CreateAccessPoint",
+      "Resource": "arn:aws:elasticfilesystem:us-east-1:047472448571:file-system/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:ResourceTag/Project": "gitea",
+          "aws:ResourceTag/Environment": "dev",
+          "aws:RequestTag/Project": "gitea",
+          "aws:RequestTag/Environment": "dev"
+        }
+      }
+    },
+    {
+      "Sid": "DeleteGiteaDevAccessPoint",
+      "Effect": "Allow",
+      "Action": "elasticfilesystem:DeleteAccessPoint",
+      "Resource": "arn:aws:elasticfilesystem:us-east-1:047472448571:access-point/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:ResourceTag/Project": "gitea",
+          "aws:ResourceTag/Environment": "dev"
+        }
+      }
+    },
+    {
+      "Sid": "TagEFSAtCreation",
+      "Effect": "Allow",
+      "Action": "elasticfilesystem:TagResource",
+      "Resource": [
+        "arn:aws:elasticfilesystem:us-east-1:047472448571:file-system/*",
+        "arn:aws:elasticfilesystem:us-east-1:047472448571:access-point/*"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "elasticfilesystem:CreateAction": [
+            "CreateFileSystem",
+            "CreateAccessPoint"
+          ],
+          "aws:RequestTag/Project": "gitea",
+          "aws:RequestTag/Environment": "dev"
+        }
+      }
+    },
+    {
+      "Sid": "ManageGiteaDevObjectsBucket",
+      "Effect": "Allow",
+      "Action": [
+        "s3:CreateBucket",
+        "s3:DeleteBucket",
+        "s3:ListBucket",
+        "s3:GetBucket*",
+        "s3:GetEncryptionConfiguration",
+        "s3:GetLifecycleConfiguration",
+        "s3:GetReplicationConfiguration",
+        "s3:GetAccelerateConfiguration",
+        "s3:PutBucketVersioning",
+        "s3:PutBucketTagging",
+        "s3:PutEncryptionConfiguration",
+        "s3:PutLifecycleConfiguration",
+        "s3:PutBucketPublicAccessBlock",
+        "s3:PutBucketOwnershipControls",
+        "s3:PutBucketPolicy",
+        "s3:DeleteBucketPolicy",
+        "s3:TagResource",
+        "s3:UntagResource",
+        "s3:ListTagsForResource"
+      ],
+      "Resource": "arn:aws:s3:::gitea-dev-objects-047472448571-us-east-1"
+    },
+    {
+      "Sid": "CreateGiteaDevEFSNetworkInterfaces",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:CreateNetworkInterface"
+      ],
+      "Resource": [
+        "arn:aws:ec2:us-east-1:047472448571:network-interface/*",
+        "arn:aws:ec2:us-east-1:047472448571:subnet/subnet-090396e747000f647",
+        "arn:aws:ec2:us-east-1:047472448571:subnet/subnet-031dc4efe0d260f43",
+        "arn:aws:ec2:us-east-1:047472448571:security-group/sg-091152fb21bbbf1a7"
+      ]
+    },
+    {
+      "Sid": "ReadEFSNetworkInterfaceAttributes",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DescribeNetworkInterfaceAttribute"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "us-east-1"
+        }
+      }
+    },
+    {
+      "Sid": "DeleteGiteaDevEFSNetworkInterfaces",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DeleteNetworkInterface"
+      ],
+      "Resource": [
+        "arn:aws:ec2:us-east-1:047472448571:network-interface/eni-0ca8f98cb039bcb9c",
+        "arn:aws:ec2:us-east-1:047472448571:network-interface/eni-0c9a4c82eb34da3f9"
+      ]
+    }
+  ]
+}
