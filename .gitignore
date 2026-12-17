@@ -24,3 +24,6 @@ crash.*.log
 
 provider.generated.tf
 backend.generated.tf
+
+# Local validation artifacts for reusable Terraform modules
+/terragrunt/_catalog/modules/*/.terraform.lock.hcl
