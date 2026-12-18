@@ -1,0 +1,54 @@
+[Unit]
+Description=Gitea Git Service
+Documentation=https://docs.gitea.com/
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=/var/lib/gitea/repositories
+
+ConditionPathExists=/etc/gitea/app.ini
+
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+
+User=git
+Group=git
+
+WorkingDirectory=/var/lib/gitea
+
+Environment=USER=git
+Environment=HOME=/home/git
+Environment=GITEA_WORK_DIR=/var/lib/gitea
+Environment=GITEA_CUSTOM=/var/lib/gitea/custom
+
+ExecStartPre=/usr/bin/mountpoint -q /var/lib/gitea/repositories
+ExecStartPre=/usr/bin/test -r /etc/gitea/app.ini
+
+ExecStart=/usr/local/bin/gitea web --config /etc/gitea/app.ini
+
+Restart=on-failure
+RestartSec=10
+
+TimeoutStopSec=60
+KillSignal=SIGTERM
+
+LimitNOFILE=65536
+UMask=0027
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+StandardOutput=journal
+StandardError=journal
+
+SyslogIdentifier=gitea
+
+[Install]
+WantedBy=multi-user.target
