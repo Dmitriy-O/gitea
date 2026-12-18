@@ -28,6 +28,7 @@ source "amazon-ebs" "gitea" {
   communicator              = "ssh"
   ssh_username              = "ec2-user"
   ssh_interface             = "session_manager"
+  temporary_key_pair_name   = "gitea-packer-${local.build_timestamp}"
   ssh_clear_authorized_keys = true
   ssh_timeout               = "10m"
 

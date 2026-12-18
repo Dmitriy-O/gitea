@@ -1,0 +1,195 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadPackerInfrastructure",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DescribeImages",
+        "ec2:DescribeImageAttribute",
+        "ec2:DescribeInstances",
+        "ec2:DescribeInstanceStatus",
+        "ec2:DescribeInstanceAttribute",
+        "ec2:DescribeInstanceTypes",
+        "ec2:DescribeVolumes",
+        "ec2:DescribeVolumeStatus",
+        "ec2:DescribeSnapshots",
+        "ec2:DescribeSnapshotAttribute",
+        "ec2:DescribeSecurityGroups",
+        "ec2:DescribeSubnets",
+        "ec2:DescribeVpcs",
+        "ec2:DescribeRegions",
+        "ec2:DescribeAvailabilityZones",
+        "ec2:DescribeKeyPairs",
+        "ec2:DescribeNetworkInterfaces",
+        "ec2:DescribeTags",
+        "ec2:DescribeAccountAttributes",
+        "ec2:GetEbsEncryptionByDefault",
+        "ssm:DescribeInstanceInformation",
+        "ssm:GetConnectionStatus",
+        "ssm:DescribeSessions"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "us-east-1"
+        }
+      }
+    },
+    {
+      "Sid": "ManageTemporaryPackerKeys",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:CreateKeyPair",
+        "ec2:DeleteKeyPair"
+      ],
+      "Resource": "arn:aws:ec2:us-east-1:047472448571:key-pair/gitea-packer-*"
+    },
+    {
+      "Sid": "LaunchDedicatedBuilder",
+      "Effect": "Allow",
+      "Action": "ec2:RunInstances",
+      "Resource": "arn:aws:ec2:us-east-1:047472448571:instance/*",
+      "Condition": {
+        "StringEquals": {
+          "ec2:InstanceType": "t3.micro",
+          "ec2:MetadataHttpTokens": "required",
+          "aws:RequestTag/Project": "gitea",
+          "aws:RequestTag/Purpose": "TemporaryBuilder"
+        },
+        "ArnEquals": {
+          "ec2:InstanceProfile": "arn:aws:iam::047472448571:instance-profile/gitea-dev-packer-builder"
+        }
+      }
+    },
+    {
+      "Sid": "UseAmazonBaseImages",
+      "Effect": "Allow",
+      "Action": "ec2:RunInstances",
+      "Resource": "arn:aws:ec2:us-east-1::image/*",
+      "Condition": {
+        "StringEquals": {
+          "ec2:Owner": "137112412989"
+        }
+      }
+    },
+    {
+      "Sid": "UseDedicatedBuilderNetwork",
+      "Effect": "Allow",
+      "Action": "ec2:RunInstances",
+      "Resource": [
+        "arn:aws:ec2:us-east-1:047472448571:subnet/subnet-0aba75ebdb134fa88",
+        "arn:aws:ec2:us-east-1:047472448571:security-group/sg-08f4b02aa8859a019",
+        "arn:aws:ec2:us-east-1:047472448571:network-interface/*",
+        "arn:aws:ec2:us-east-1:047472448571:key-pair/gitea-packer-*"
+      ]
+    },
+    {
+      "Sid": "LaunchEncryptedBuilderVolumes",
+      "Effect": "Allow",
+      "Action": "ec2:RunInstances",
+      "Resource": "arn:aws:ec2:us-east-1:047472448571:volume/*",
+      "Condition": {
+        "Bool": {
+          "ec2:Encrypted": "true"
+        }
+      }
+    },
+    {
+      "Sid": "ManageTemporaryBuilderLifecycle",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:StopInstances",
+        "ec2:TerminateInstances",
+        "ec2:CreateImage",
+        "ec2:GetConsoleOutput"
+      ],
+      "Resource": "arn:aws:ec2:us-east-1:047472448571:instance/*",
+      "Condition": {
+        "StringEquals": {
+          "ec2:ResourceTag/Project": "gitea",
+          "ec2:ResourceTag/Purpose": "TemporaryBuilder"
+        }
+      }
+    },
+    {
+      "Sid": "CreateGoldenImageArtifacts",
+      "Effect": "Allow",
+      "Action": "ec2:CreateImage",
+      "Resource": [
+        "arn:aws:ec2:us-east-1::image/*",
+        "arn:aws:ec2:us-east-1::snapshot/*"
+      ]
+    },
+    {
+      "Sid": "TagResourcesDuringCreation",
+      "Effect": "Allow",
+      "Action": "ec2:CreateTags",
+      "Resource": [
+        "arn:aws:ec2:us-east-1:047472448571:instance/*",
+        "arn:aws:ec2:us-east-1:047472448571:volume/*",
+        "arn:aws:ec2:us-east-1:047472448571:network-interface/*",
+        "arn:aws:ec2:us-east-1:047472448571:key-pair/gitea-packer-*",
+        "arn:aws:ec2:us-east-1::image/*",
+        "arn:aws:ec2:us-east-1::snapshot/*"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "ec2:CreateAction": [
+            "RunInstances",
+            "CreateImage",
+            "CreateKeyPair"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "TagBuilderImagesAndSnapshots",
+      "Effect": "Allow",
+      "Action": "ec2:CreateTags",
+      "Resource": [
+        "arn:aws:ec2:us-east-1::image/*",
+        "arn:aws:ec2:us-east-1::snapshot/*"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/Project": "gitea",
+          "aws:RequestTag/ManagedBy": "Packer"
+        }
+      }
+    },
+    {
+      "Sid": "StartBuilderSession",
+      "Effect": "Allow",
+      "Action": "ssm:StartSession",
+      "Resource": "arn:aws:ec2:us-east-1:047472448571:instance/*",
+      "Condition": {
+        "StringEquals": {
+          "ssm:resourceTag/Project": "gitea",
+          "ssm:resourceTag/Purpose": "TemporaryBuilder"
+        }
+      }
+    },
+    {
+      "Sid": "UsePackerPortForwardingDocument",
+      "Effect": "Allow",
+      "Action": "ssm:StartSession",
+      "Resource": "arn:aws:ssm:us-east-1::document/AWS-StartPortForwardingSession"
+    },
+    {
+      "Sid": "ManageOwnBuilderSessions",
+      "Effect": "Allow",
+      "Action": [
+        "ssm:TerminateSession",
+        "ssm:ResumeSession",
+        "ssmmessages:OpenDataChannel"
+      ],
+      "Resource": "arn:aws:ssm:us-east-1:047472448571:session/*",
+      "Condition": {
+        "StringEquals": {
+          "ssm:resourceTag/aws:ssmmessages:session-id": "${aws:userid}"
+        }
+      }
+    }
+  ]
+}
