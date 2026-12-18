@@ -34,3 +34,4 @@ packer/packer_cache/
 packer/crash.log
 packer/*.log
 packer/*.auto.pkrvars.hcl
+packer/infrastructure.pkrvars.json
