@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+install -d -m 0755 /usr/local/sbin
+cat > /usr/local/sbin/gitea-configure <<'BOOT'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+export AWS_REGION=us-east-1 AWS_PAGER="" AWS_RETRY_MODE=standard AWS_MAX_ATTEMPTS=8
+trap 'echo "Bootstrap failed at line $LINENO" >&2' ERR
+for b in aws jq curl mount.efs mountpoint runuser systemctl; do command -v "$b" >/dev/null; done
+test "$(id -u git)" = 1001
+test "$(id -g git)" = 1001
+test -x /usr/local/bin/gitea
+test -f /etc/systemd/system/gitea.service
+params=$(aws ssm get-parameters-by-path --path '${parameter_path}' --output json |
+ jq -e '.Parameters | map({key:(.Name|split("/")|last),value:.Value}) | from_entries')
+param(){ jq -er --arg k "$1" '.[$k]|select(type=="string" and length>0)' <<< "$params"; }
+secret(){ aws secretsmanager get-secret-value --secret-id "$1" --query SecretString --output text; }
+field(){ jq -er --arg k "$1" '.[$k] | select(type=="string" and length>0)' <<< "$2"; }
+test "$(param environment)" = '${environment}'
+test "$(param application_port)" = 3000
+test "$(param database_username)" = gitea_app
+test "$(param database_name)" = gitea
+test "$(param database_port)" = 5432
+test "$(param cache_port)" = 6379
+db=$(param database_host)
+cache=$(param cache_host)
+bucket=$(param s3_bucket)
+fs=$(param efs_file_system_id)
+ap=$(param efs_access_point_id)
+[[ "$db" =~ ^[a-z0-9.-]+\.us-east-1\.rds\.amazonaws\.com$ ]]
+[[ "$cache" =~ ^[a-z0-9.-]+\.cache\.amazonaws\.com$ ]]
+[[ "$bucket" == "gitea-${environment}-objects-047472448571-us-east-1" ]]
+[[ "$fs" =~ ^fs-[a-f0-9]+$ && "$ap" =~ ^fsap-[a-f0-9]+$ ]]
+host='${domain}'
+if [[ "$host" = localhost && '${environment}' = dev ]]; then
+  root_url=http://localhost:13000/
+  secure=false
+else
+  [[ "$host" =~ ^[a-z0-9.-]+\.[a-z]+$ ]]
+  root_url="https://$host/"
+  secure=true
+fi
+repo=/var/lib/gitea/repositories
+install -d -o root -g git -m 0750 /etc/gitea
+if ! mountpoint -q "$repo"; then install -d -o git -g git -m 0750 "$repo"; fi
+entry="$fs:/ $repo efs _netdev,tls,iam,accesspoint=$ap 0 0"
+if ! grep -Fxq "$entry" /etc/fstab; then
+  if awk -v t="$repo" '$2==t{f=1} END{exit !f}' /etc/fstab; then echo 'Conflicting fstab entry'; exit 1; fi
+  if mountpoint -q "$repo"; then echo 'Unexpected mount'; exit 1; fi
+  printf '%s\n' "$entry" >> /etc/fstab
+  systemctl daemon-reload
+fi
+for attempt in 1 2 3 4 5; do
+  mountpoint -q "$repo" && break
+  mount "$repo" && break
+  sleep 10
+done
+mountpoint -q "$repo"
+runuser -u git -- test -w "$repo"
+tmp=$(mktemp -d /etc/gitea/.stage.XXXXXX)
+trap 'rm -rf -- "$tmp"' EXIT
+curl -fsS --proto '=https' --max-time 40 --retry 3 https://truststore.pki.rds.amazonaws.com/us-east-1/us-east-1-bundle.pem -o "$tmp/ca.pem"
+grep -q 'BEGIN CERTIFICATE' "$tmp/ca.pem"
+install -d -o root -g git -m 0750 /home/git/.postgresql
+install -o root -g git -m 0640 "$tmp/ca.pem" /home/git/.postgresql/root.crt
+install -d -m 0755 /etc/systemd/system/gitea.service.d
+printf '%s\n' '[Service]' 'Environment=PGSSLROOTCERT=/home/git/.postgresql/root.crt' > /etc/systemd/system/gitea.service.d/rds.conf
+cred=$(secret '${database_secret_arn}')
+keys=$(secret '${application_secret_arn}')
+token=$(secret '${cache_secret_arn}')
+test "$(field username "$cred")" = gitea_app
+pwd_db=$(field password "$cred")
+key=$(field secret_key "$keys")
+internal=$(field internal_token "$keys")
+jwt(){ field "$1" "$keys" | tr '/+' '_-' | tr -d '='; }
+lfs=$(jwt lfs_jwt_secret)
+oauth=$(jwt oauth2_jwt_secret)
+[[ "$pwd_db" =~ ^[A-Za-z0-9]{48}$ && "$token" =~ ^[A-Za-z0-9]{48}$ ]]
+[[ "$internal" =~ ^[A-Za-z0-9]{64}$ && "$key" =~ ^[A-Za-z0-9]{64}$ ]]
+[[ "$lfs" =~ ^[a-zA-Z0-9_-]{43}$ && "$oauth" =~ ^[a-zA-Z0-9_-]{43}$ ]]
+cat > "$tmp/app.ini" <<INI
+APP_NAME = Gitea
+RUN_USER = git
+RUN_MODE = prod
+WORK_PATH = /var/lib/gitea
+[server]
+DOMAIN = $host
+ROOT_URL = $root_url
+PROTOCOL = http
+HTTP_ADDR = 0.0.0.0
+HTTP_PORT = 3000
+APP_DATA_PATH = /var/lib/gitea/data
+DISABLE_SSH = true
+LFS_START_SERVER = true
+LFS_JWT_SECRET = $lfs
+[repository]
+ROOT = $repo
+[database]
+DB_TYPE = postgres
+HOST = $db:5432
+NAME = gitea
+USER = gitea_app
+PASSWD = $pwd_db
+SCHEMA = gitea_app
+SSL_MODE = verify-full
+[security]
+INSTALL_LOCK = true
+SECRET_KEY = $key
+INTERNAL_TOKEN = $internal
+[oauth2]
+JWT_SIGNING_ALGORITHM = HS256
+JWT_SECRET = $oauth
+[service]
+DISABLE_REGISTRATION = true
+[cache]
+ADAPTER = redis
+HOST = rediss://:$token@$cache:6379/0
+[session]
+PROVIDER = redis
+PROVIDER_CONFIG = rediss://:$token@$cache:6379/1
+COOKIE_SECURE = $secure
+[queue]
+TYPE = redis
+CONN_STR = rediss://:$token@$cache:6379/2
+[storage]
+STORAGE_TYPE = minio
+MINIO_ENDPOINT = s3.us-east-1.amazonaws.com
+MINIO_BUCKET = $bucket
+MINIO_LOCATION = us-east-1
+MINIO_USE_SSL = true
+[log]
+MODE = console
+LEVEL = Info
+INI
+chown root:git "$tmp/app.ini"
+chmod 0640 "$tmp/app.ini"
+mv -f "$tmp/app.ini" /etc/gitea/app.ini
+systemctl daemon-reload
+systemctl enable gitea.service
+systemctl restart gitea.service
+for attempt in $(seq 1 36); do
+  if curl -fs --max-time 4 http://127.0.0.1:3000/api/healthz >/dev/null; then echo 'Gitea ready'; exit 0; fi
+  sleep 5
+done
+echo 'Gitea failed health check. Inspect journal locally, redact credentials.'
+exit 1
+BOOT
+chmod 0700 /usr/local/sbin/gitea-configure
+if [[ '${auto_start}' == true ]]; then /usr/local/sbin/gitea-configure; fi

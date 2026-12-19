@@ -1,0 +1,121 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "UseApprovedDevInfrastructure",
+      "Effect": "Allow",
+      "Action": "ec2:RunInstances",
+      "Resource": [
+        "arn:aws:ec2:us-east-1::image/ami-07223b843b93ea3d9",
+        "arn:aws:ec2:us-east-1:047472448571:subnet/subnet-090396e747000f647",
+        "arn:aws:ec2:us-east-1:047472448571:security-group/sg-05fb270d4cfcb8352",
+        "arn:aws:ec2:us-east-1:047472448571:volume/*",
+        "arn:aws:ec2:us-east-1:047472448571:network-interface/*"
+      ]
+    },
+    {
+      "Sid": "LaunchDevProbe",
+      "Effect": "Allow",
+      "Action": "ec2:RunInstances",
+      "Resource": "arn:aws:ec2:us-east-1:047472448571:instance/*",
+      "Condition": {
+        "StringEquals": {
+          "ec2:InstanceType": "t3.micro",
+          "aws:RequestTag/Project": "gitea",
+          "aws:RequestTag/Environment": "dev",
+          "aws:RequestTag/Name": "gitea-dev-probe",
+          "aws:RequestTag/Purpose": "DevSmokeTest"
+        },
+        "ArnEquals": {
+          "ec2:InstanceProfile": "arn:aws:iam::047472448571:instance-profile/gitea-dev-ec2"
+        }
+      }
+    },
+    {
+      "Sid": "TagProbeDuringLaunch",
+      "Effect": "Allow",
+      "Action": "ec2:CreateTags",
+      "Resource": [
+        "arn:aws:ec2:us-east-1:047472448571:instance/*",
+        "arn:aws:ec2:us-east-1:047472448571:volume/*",
+        "arn:aws:ec2:us-east-1:047472448571:network-interface/*"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "ec2:CreateAction": "RunInstances"
+        }
+      }
+    },
+    {
+      "Sid": "ManageDevProbeLifecycle",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:StartInstances",
+        "ec2:StopInstances",
+        "ec2:TerminateInstances",
+        "ec2:GetConsoleOutput"
+      ],
+      "Resource": "arn:aws:ec2:us-east-1:047472448571:instance/*",
+      "Condition": {
+        "StringEquals": {
+          "ec2:ResourceTag/Project": "gitea",
+          "ec2:ResourceTag/Environment": "dev",
+          "ec2:ResourceTag/Purpose": "DevSmokeTest"
+        }
+      }
+    },
+    {
+      "Sid": "ReadProbeInfrastructure",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DescribeInstances",
+        "ec2:DescribeInstanceStatus",
+        "ec2:DescribeInstanceAttribute",
+        "ec2:DescribeInstanceCreditSpecifications",
+        "ec2:DescribeVolumes",
+        "ec2:DescribeNetworkInterfaces",
+        "ssm:DescribeInstanceInformation",
+        "ssm:GetConnectionStatus",
+        "ssm:DescribeSessions"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "us-east-1"
+        }
+      }
+    },
+    {
+      "Sid": "ConnectToDevProbe",
+      "Effect": "Allow",
+      "Action": "ssm:StartSession",
+      "Resource": "arn:aws:ec2:us-east-1:047472448571:instance/*",
+      "Condition": {
+        "StringEquals": {
+          "ssm:resourceTag/Name": "gitea-dev-probe",
+          "ssm:resourceTag/Purpose": "DevSmokeTest"
+        }
+      }
+    },
+    {
+      "Sid": "UseSessionDocuments",
+      "Effect": "Allow",
+      "Action": "ssm:StartSession",
+      "Resource": [
+        "arn:aws:ssm:us-east-1::document/AWS-StartPortForwardingSession",
+        "arn:aws:ssm:us-east-1::document/AWS-StartPortForwardingSessionToRemoteHost",
+        "arn:aws:ssm:us-east-1:047472448571:document/SSM-SessionManagerRunShell"
+      ]
+    },
+    {
+      "Sid": "ManageOwnSessions",
+      "Effect": "Allow",
+      "Action": [
+        "ssm:TerminateSession",
+        "ssm:ResumeSession",
+        "ssmmessages:OpenDataChannel"
+      ],
+      "Resource": "arn:aws:ssm:us-east-1:047472448571:session/terraform_lab_user-*"
+    }
+  ]
+}

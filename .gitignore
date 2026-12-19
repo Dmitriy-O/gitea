@@ -35,3 +35,6 @@ packer/crash.log
 packer/*.log
 packer/*.auto.pkrvars.hcl
 packer/infrastructure.pkrvars.json
+
+.venv/
+__pycache__/

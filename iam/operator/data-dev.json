@@ -1,0 +1,214 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "CreateDevElasticIpAndNat",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:AllocateAddress",
+        "ec2:CreateNatGateway"
+      ],
+      "Resource": [
+        "arn:aws:ec2:us-east-1:047472448571:elastic-ip/*",
+        "arn:aws:ec2:us-east-1:047472448571:natgateway/*"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/Project": "gitea",
+          "aws:RequestTag/Environment": "dev"
+        }
+      }
+    },
+    {
+      "Sid": "UseDevPublicSubnets",
+      "Effect": "Allow",
+      "Action": "ec2:CreateNatGateway",
+      "Resource": [
+        "arn:aws:ec2:us-east-1:047472448571:subnet/subnet-0aba75ebdb134fa88",
+        "arn:aws:ec2:us-east-1:047472448571:subnet/subnet-0335f026766a650bc"
+      ]
+    },
+    {
+      "Sid": "UseDevNatElasticIp",
+      "Effect": "Allow",
+      "Action": "ec2:CreateNatGateway",
+      "Resource": "arn:aws:ec2:us-east-1:047472448571:elastic-ip/*",
+      "Condition": {
+        "StringEquals": {
+          "ec2:ResourceTag/Project": "gitea",
+          "ec2:ResourceTag/Environment": "dev"
+        }
+      }
+    },
+    {
+      "Sid": "TagDevNatDuringCreation",
+      "Effect": "Allow",
+      "Action": "ec2:CreateTags",
+      "Resource": [
+        "arn:aws:ec2:us-east-1:047472448571:elastic-ip/*",
+        "arn:aws:ec2:us-east-1:047472448571:natgateway/*"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "ec2:CreateAction": [
+            "AllocateAddress",
+            "CreateNatGateway"
+          ],
+          "aws:RequestTag/Project": "gitea",
+          "aws:RequestTag/Environment": "dev"
+        }
+      }
+    },
+    {
+      "Sid": "RemoveDevNat",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:ReleaseAddress",
+        "ec2:DeleteNatGateway"
+      ],
+      "Resource": [
+        "arn:aws:ec2:us-east-1:047472448571:elastic-ip/*",
+        "arn:aws:ec2:us-east-1:047472448571:natgateway/*"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "ec2:ResourceTag/Project": "gitea",
+          "ec2:ResourceTag/Environment": "dev"
+        }
+      }
+    },
+    {
+      "Sid": "ReadDevInfrastructure",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DescribeAddresses",
+        "ec2:DescribeAddressesAttribute",
+        "ec2:DescribeNatGateways",
+        "rds:DescribeDBInstances",
+        "rds:DescribeDBSubnetGroups",
+        "rds:DescribeDBParameterGroups",
+        "rds:DescribeDBParameters",
+        "rds:DescribeDBEngineVersions",
+        "rds:DescribeOrderableDBInstanceOptions",
+        "rds:DescribeDBSnapshots",
+        "rds:DescribePendingMaintenanceActions",
+        "elasticache:DescribeCacheClusters",
+        "elasticache:DescribeCacheSubnetGroups",
+        "elasticache:DescribeReplicationGroups",
+        "elasticache:DescribeCacheParameters",
+        "elasticache:DescribeCacheParameterGroups",
+        "elasticache:DescribeSnapshots"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "us-east-1"
+        }
+      }
+    },
+    {
+      "Sid": "ManageDevPostgres",
+      "Effect": "Allow",
+      "Action": [
+        "rds:CreateDBInstance",
+        "rds:ModifyDBInstance",
+        "rds:DeleteDBInstance",
+        "rds:CreateDBSubnetGroup",
+        "rds:ModifyDBSubnetGroup",
+        "rds:DeleteDBSubnetGroup",
+        "rds:CreateDBParameterGroup",
+        "rds:ModifyDBParameterGroup",
+        "rds:ResetDBParameterGroup",
+        "rds:DeleteDBParameterGroup",
+        "rds:AddTagsToResource",
+        "rds:RemoveTagsFromResource",
+        "rds:ListTagsForResource"
+      ],
+      "Resource": [
+        "arn:aws:rds:us-east-1:047472448571:db:gitea-dev-postgres",
+        "arn:aws:rds:us-east-1:047472448571:pg:gitea-dev-postgres-*",
+        "arn:aws:rds:us-east-1:047472448571:subgrp:gitea-dev-database"
+      ]
+    },
+    {
+      "Sid": "ManageDevValkey",
+      "Effect": "Allow",
+      "Action": [
+        "elasticache:CreateCacheSubnetGroup",
+        "elasticache:ModifyCacheSubnetGroup",
+        "elasticache:DeleteCacheSubnetGroup",
+        "elasticache:CreateReplicationGroup",
+        "elasticache:ModifyReplicationGroup",
+        "elasticache:DeleteReplicationGroup",
+        "elasticache:AddTagsToResource",
+        "elasticache:RemoveTagsFromResource",
+        "elasticache:ListTagsForResource"
+      ],
+      "Resource": [
+        "arn:aws:elasticache:us-east-1:047472448571:subnetgroup:gitea-dev-valkey-subnets",
+        "arn:aws:elasticache:us-east-1:047472448571:replicationgroup:gitea-dev-valkey",
+        "arn:aws:elasticache:us-east-1:047472448571:cluster:gitea-dev-valkey-*"
+      ]
+    },
+    {
+      "Sid": "ManageDevApplicationSecrets",
+      "Effect": "Allow",
+      "Action": [
+        "secretsmanager:CreateSecret",
+        "secretsmanager:DescribeSecret",
+        "secretsmanager:GetSecretValue",
+        "secretsmanager:PutSecretValue",
+        "secretsmanager:UpdateSecret",
+        "secretsmanager:UpdateSecretVersionStage",
+        "secretsmanager:DeleteSecret",
+        "secretsmanager:RestoreSecret",
+        "secretsmanager:ListSecretVersionIds",
+        "secretsmanager:TagResource",
+        "secretsmanager:UntagResource",
+        "secretsmanager:GetResourcePolicy"
+      ],
+      "Resource": "arn:aws:secretsmanager:us-east-1:047472448571:secret:gitea/dev/*"
+    },
+    {
+      "Sid": "AllowRdsManagedSecretCreation",
+      "Effect": "Allow",
+      "Action": [
+        "secretsmanager:CreateSecret",
+        "secretsmanager:TagResource"
+      ],
+      "Resource": "arn:aws:secretsmanager:us-east-1:047472448571:secret:rds!db-*",
+      "Condition": {
+        "StringEquals": {
+          "aws:CalledViaLast": "rds.amazonaws.com"
+        }
+      }
+    },
+    {
+      "Sid": "DescribeEncryptionKeys",
+      "Effect": "Allow",
+      "Action": "kms:DescribeKey",
+      "Resource": "arn:aws:kms:us-east-1:047472448571:key/*"
+    },
+    {
+      "Sid": "ManageDevApplicationParameters",
+      "Effect": "Allow",
+      "Action": [
+        "ssm:PutParameter",
+        "ssm:GetParameter",
+        "ssm:GetParameters",
+        "ssm:GetParametersByPath",
+        "ssm:DeleteParameter",
+        "ssm:AddTagsToResource",
+        "ssm:RemoveTagsFromResource",
+        "ssm:ListTagsForResource"
+      ],
+      "Resource": "arn:aws:ssm:us-east-1:047472448571:parameter/gitea/dev/*"
+    },
+    {
+      "Sid": "UseValkeyParameterGroups",
+      "Effect": "Allow",
+      "Action": "elasticache:CreateReplicationGroup",
+      "Resource": "arn:aws:elasticache:us-east-1:047472448571:parametergroup:*"
+    }
+  ]
+}

@@ -22,6 +22,7 @@ data "aws_iam_policy_document" "configuration" {
     ]
 
     resources = [
+      trimsuffix(local.parameter_arn, "/*"),
       local.parameter_arn
     ]
   }
