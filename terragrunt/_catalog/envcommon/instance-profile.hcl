@@ -57,5 +57,21 @@ inputs = {
 
   cache_secret_arn = dependency.cache.outputs.auth_secret_arn
 
-  application_secret_arns = []
+  application_secret_arns = dependency.app_config.outputs.application_secret_arns
+}
+
+dependency "app_config" {
+  config_path = "../app-config"
+
+  mock_outputs = {
+    application_secret_arns = [
+      "arn:aws:secretsmanager:us-east-1:047472448571:secret:gitea/${local.env.environment}/app/database-mock-ABCDEF",
+      "arn:aws:secretsmanager:us-east-1:047472448571:secret:gitea/${local.env.environment}/app/security-mock-ABCDEF"
+    ]
+  }
+
+  mock_outputs_allowed_terraform_commands = [
+    "validate",
+    "plan",
+  ]
 }
