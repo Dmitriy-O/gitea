@@ -39,16 +39,21 @@ variable "security_group_id" {
 }
 
 variable "certificate_arn" {
-  description = "ACM certificate ARN for the HTTPS listener."
+  description = "ACM certificate ARN. Optional for dev."
   type        = string
+  default     = null
+  nullable    = true
 
   validation {
-    condition = can(regex(
-      "^arn:aws:acm:us-east-1:[0-9]{12}:certificate/[0-9a-f-]{36}$",
-      var.certificate_arn
-    ))
+    condition = (
+      var.certificate_arn == null ||
+      can(regex(
+        "^arn:aws:acm:us-east-1:[0-9]{12}:certificate/[0-9a-f-]{36}$",
+        var.certificate_arn
+      ))
+    )
 
-    error_message = "A valid ACM certificate ARN in us-east-1 is required."
+    error_message = "Invalid ACM certificate ARN."
   }
 }
 
@@ -88,5 +93,23 @@ variable "idle_timeout" {
   validation {
     condition     = var.idle_timeout >= 1 && var.idle_timeout <= 4000
     error_message = "Idle timeout must be between 1 and 4000 seconds."
+  }
+}
+
+variable "dev_client_cidr" {
+  description = "Trusted IPv4 address for dev ALB testing."
+  type        = string
+  default     = null
+
+  validation {
+    condition = (
+      var.dev_client_cidr == null ||
+      (
+        can(cidrnetmask(var.dev_client_cidr)) &&
+        endswith(var.dev_client_cidr, "/32")
+      )
+    )
+
+    error_message = "Dev access requires a single IPv4 /32 address."
   }
 }

@@ -30,7 +30,7 @@ output "target_group_arn_suffix" {
 
 output "https_listener_arn" {
   description = "HTTPS listener ARN."
-  value       = aws_lb_listener.https.arn
+  value       = try(aws_lb_listener.https[0].arn, null)
 }
 
 output "http_listener_arn" {

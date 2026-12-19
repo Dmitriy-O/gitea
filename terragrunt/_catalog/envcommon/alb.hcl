@@ -40,6 +40,7 @@ dependency "security_groups" {
 }
 
 dependency "acm" {
+  enabled = local.env.environment == "prod"
   config_path = "../../../bootstrap/acm"
 
   mock_outputs = {
@@ -64,7 +65,13 @@ inputs = {
 
   security_group_id = dependency.security_groups.outputs.alb_security_group_id
 
-  certificate_arn = dependency.acm.outputs.certificate_arns[local.env.environment]
+  certificate_arn = local.env.environment == "prod" ? (
+    dependency.acm.outputs.certificate_arns[local.env.environment]
+  ) : null
+
+  dev_client_cidr = local.env.environment == "dev" ? (
+    "${get_env("MY_IP", "")}/32"
+  ) : null
 
   application_port  = 3000
   health_check_path = "/api/healthz"
