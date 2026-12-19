@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+
+set -Eeuo pipefail
+
+umask 077
+
+exec > >(tee -a /var/log/gitea-bootstrap.log) 2>&1
+
+trap 'echo "Bootstrap failed at line $LINENO" >&2' ERR
+
+export AWS_REGION="${aws_region}"
+export AWS_DEFAULT_REGION="${aws_region}"
+export AWS_PAGER=""
+
+export AWS_RETRY_MODE=standard
+export AWS_MAX_ATTEMPTS=8
+
+readonly PARAMETER_PATH="${parameter_path}"
+
+readonly REPOSITORY_PATH="/var/lib/gitea/repositories"
+
+readonly CONFIG_DIR="/etc/gitea"
+
+echo "===== Gitea runtime bootstrap ====="
+
+echo "===== Checking dependencies ====="
+
+for binary in aws jq mount.efs mountpoint systemctl curl; do
+  command -v "$binary" >/dev/null
+done
+
+id git
+
+test -x /usr/local/bin/gitea
+
+echo "===== Reading application parameters ====="
+
+PARAMETERS=$(aws ssm get-parameters-by-path \
+  --path "$PARAMETER_PATH" \
+  --region "$AWS_REGION" \
+  --output json |
+  jq -ec '
+    .Parameters
+    | map({
+        key: (.Name | split("/") | last),
+        value: .Value
+      })
+    | from_entries
+  ')
+
+get_parameter() {
+  jq -er \
+    --arg key "$1" \
+    '.[$key] | select(type == "string" and length > 0)' \
+    <<< "$PARAMETERS"
+}
+
+EFS_ID=$(get_parameter efs_file_system_id)
+
+EFS_ACCESS_POINT=$(get_parameter efs_access_point_id)
+
+APP_ENVIRONMENT=$(get_parameter environment)
+
+[[ "$EFS_ID" =~ ^fs-[0-9a-f]+$ ]]
+
+[[ "$EFS_ACCESS_POINT" =~ ^fsap-[0-9a-f]+$ ]]
+
+[[ "$APP_ENVIRONMENT" == "${environment}" ]]
+
+echo "Environment: $APP_ENVIRONMENT"
+
+echo "===== Preparing directories ====="
+
+install -d \
+  -o root \
+  -g git \
+  -m 0750 \
+  "$CONFIG_DIR"
+
+if ! mountpoint -q "$REPOSITORY_PATH"; then
+  install -d \
+    -o git \
+    -g git \
+    -m 0750 \
+    "$REPOSITORY_PATH"
+fi
+
+echo "===== Configuring EFS mount ====="
+
+EFS_ENTRY="$EFS_ID:/ $REPOSITORY_PATH efs _netdev,tls,iam,accesspoint=$EFS_ACCESS_POINT 0 0"
+
+if ! grep -Fxq "$EFS_ENTRY" /etc/fstab; then
+
+  if awk -v target="$REPOSITORY_PATH" \
+    '$2 == target {found=1} END {exit !found}' /etc/fstab; then
+
+    echo "Unexpected existing EFS configuration"
+    exit 1
+  fi
+
+  printf '%s\n' "$EFS_ENTRY" >> /etc/fstab
+
+  systemctl daemon-reload
+fi
+
+if ! mountpoint -q "$REPOSITORY_PATH"; then
+
+  for attempt in 1 2 3 4 5; do
+
+    echo "EFS mount attempt: $attempt"
+
+    if mount "$REPOSITORY_PATH"; then
+      break
+    fi
+
+    sleep 10
+  done
+fi
+
+mountpoint -q "$REPOSITORY_PATH"
+
+runuser -u git -- test -w "$REPOSITORY_PATH"
+
+echo "EFS mounted successfully"
+
+echo "Runtime storage initialization completed"
