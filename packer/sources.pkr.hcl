@@ -1,8 +1,7 @@
 source "amazon-ebs" "gitea" {
   region = var.aws_region
 
-  ami_name        = local.ami_name
-  ami_description = "Gitea ${var.gitea_version} Golden AMI"
+  ami_name = local.ami_name
 
   instance_type = var.instance_type
 
