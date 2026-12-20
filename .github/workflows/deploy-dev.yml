@@ -1,0 +1,259 @@
+name: Deploy DEV Infrastructure
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "terragrunt/_catalog/modules/network/**"
+      - "terragrunt/_catalog/envcommon/network.hcl"
+      - "terragrunt/environments/dev/network/**"
+      - "terragrunt/environments/dev/env.hcl"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gitea-deployment-dev
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-east-1
+  AWS_DEFAULT_REGION: us-east-1
+  AWS_PAGER: ""
+  AWS_EC2_METADATA_DISABLED: "true"
+
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  TG_NON_INTERACTIVE: "true"
+
+jobs:
+  deployment-validation:
+    name: Validate DEV deployment
+
+    if: >-
+      github.repository == 'Dmitriy-O/gitea' &&
+      github.ref == 'refs/heads/main' &&
+      vars.ENABLE_DEV_DEPLOY == 'true'
+
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout deployment commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+
+      - name: Install deployment tools
+        uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db
+        with:
+          version: "2026.3.6"
+          install_args: terraform terragrunt trivy
+
+      - name: Verify formatting
+        run: |
+          terraform fmt -recursive -check terragrunt/_catalog/modules
+          terragrunt hcl fmt --check
+
+      - name: Enforce infrastructure security
+        run: |
+          trivy config \
+            --severity HIGH,CRITICAL \
+            --exit-code 1 \
+            terragrunt/_catalog/modules
+
+      - name: Validate Terraform network module
+        run: |
+          terraform -chdir=terragrunt/_catalog/modules/network init \
+            -backend=false \
+            -input=false
+
+          terraform -chdir=terragrunt/_catalog/modules/network validate
+
+  deploy-dev:
+    name: Deploy DEV Network
+    needs: deployment-validation
+
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      vars.ENABLE_DEV_DEPLOY == 'true'
+
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout deployment commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+
+      - name: Install Terraform and Terragrunt
+        uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db
+        with:
+          version: "2026.3.6"
+          install_args: terraform terragrunt
+
+      - name: Assume DEV deployment role
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          role-to-assume: arn:aws:iam::047472448571:role/gitea-apply-dev
+          aws-region: us-east-1
+          allowed-account-ids: "047472448571"
+          role-session-name: gitea-dev-deploy-${{ github.run_id }}
+          role-duration-seconds: 1800
+
+      - name: Verify deployment identity
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          ARN=$(aws sts get-caller-identity \
+            --query Arn \
+            --output text)
+
+          [[ "$ARN" == arn:aws:sts::047472448571:assumed-role/gitea-apply-dev/* ]]
+
+          echo "Development deployment identity verified."
+
+      - name: Initialize backend
+        working-directory: terragrunt/environments/dev/network
+        run: |
+          terragrunt run -- init \
+            -input=false \
+            -no-color
+
+      - name: Generate deployment plan
+        working-directory: terragrunt/environments/dev/network
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+
+          terragrunt run -- plan \
+            -input=false \
+            -lock-timeout=180s \
+            -no-color \
+            -out="$RUNNER_TEMP/dev.tfplan" \
+            > "$RUNNER_TEMP/dev-plan.log" 2>&1
+
+          test -s "$RUNNER_TEMP/dev.tfplan"
+
+      - name: Enforce restricted deployment policy
+        id: guard
+        working-directory: terragrunt/environments/dev/network
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          terragrunt run -- show -json "$RUNNER_TEMP/dev.tfplan" |
+            jq -e '
+              if (.format_version | type) != "string"
+              then error("Invalid plan")
+              else
+                [
+                  .resource_changes[]? |
+                  select(.mode == "managed") |
+                  select(.change.actions != ["no-op"]) |
+                  {
+                    allowed: (
+                      .change.actions == ["update"] and
+                      (.type == "aws_vpc" or .type == "aws_subnet") and
+                      (.change.before.tags.Project == "gitea") and
+                      (.change.before.tags.Environment == "dev") and
+                      (.change.after.tags.Project == "gitea") and
+                      (.change.after.tags.Environment == "dev") and
+                      (
+                        (.change.before | del(.tags, .tags_all)) ==
+                        (.change.after | del(.tags, .tags_all))
+                      ) and
+                      (
+                        [
+                          .change.after_unknown |
+                          .. |
+                          booleans |
+                          select(. == true)
+                        ] | length == 0
+                      )
+                    )
+                  }
+                ] |
+                {
+                  changes: length,
+                  allowed: all(.[]; .allowed)
+                }
+              end
+            ' > "$RUNNER_TEMP/guard.json"
+
+          jq -e '.allowed == true' \
+            "$RUNNER_TEMP/guard.json" > /dev/null || {
+              echo "::error::Deployment contains changes outside the approved scope."
+              exit 1
+            }
+
+          COUNT=$(jq -r '.changes' "$RUNNER_TEMP/guard.json")
+
+          echo "changes=$COUNT" >> "$GITHUB_OUTPUT"
+
+          echo "Approved resource updates: $COUNT"
+
+      - name: Apply reviewed deployment plan
+        if: steps.guard.outputs.changes != '0'
+        working-directory: terragrunt/environments/dev/network
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          terragrunt run -- apply \
+            -input=false \
+            -no-color \
+            -lock-timeout=180s \
+            "$RUNNER_TEMP/dev.tfplan"
+
+      - name: Verify infrastructure convergence
+        working-directory: terragrunt/environments/dev/network
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          terragrunt run -- plan \
+            -input=false \
+            -no-color \
+            -lock-timeout=180s \
+            -detailed-exitcode \
+            > "$RUNNER_TEMP/post-apply.log" 2>&1
+
+          echo "No remaining infrastructure changes."
+
+      - name: Publish deployment summary
+        if: always()
+        env:
+          RESULT: ${{ job.status }}
+          CHANGES: ${{ steps.guard.outputs.changes }}
+        run: |
+          {
+            echo "## DEV Deployment"
+            echo ""
+            echo "| Property | Value |"
+            echo "|---|---|"
+            echo "| Environment | dev |"
+            echo "| Component | network |"
+            echo "| Commit | $GITHUB_SHA |"
+            echo "| Changes | ${CHANGES:-N/A} |"
+            echo "| Result | $RESULT |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Cleanup
+        if: always()
+        run: |
+          rm -f \
+            "$RUNNER_TEMP/dev.tfplan" \
+            "$RUNNER_TEMP/dev-plan.log" \
+            "$RUNNER_TEMP/guard.json" \
+            "$RUNNER_TEMP/post-apply.log"

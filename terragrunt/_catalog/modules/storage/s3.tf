@@ -86,7 +86,9 @@ resource "aws_s3_bucket_policy" "objects" {
     ]
   })
 }
-
+# Application objects use SSE-S3 encryption.
+# Review customer-managed KMS before production deployment.
+#trivy:ignore:AWS-0132:exp:2027-01-31
 resource "aws_s3_bucket_lifecycle_configuration" "objects" {
   bucket = aws_s3_bucket.objects.id
 

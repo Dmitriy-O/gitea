@@ -10,7 +10,9 @@ resource "aws_s3_bucket_versioning" "this" {
     status = "Enabled"
   }
 }
-
+# SSE-S3 encryption is enabled for the training environment.
+# Customer-managed KMS migration requires separate IAM review.
+#trivy:ignore:AWS-0132:exp:2027-01-31
 resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
   bucket = aws_s3_bucket.this.id
 

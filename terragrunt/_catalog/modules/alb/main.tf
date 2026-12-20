@@ -1,3 +1,7 @@
+# Internet-facing ALB is the designated public entry point.
+# Application instances remain in private subnets.
+# HTTPS termination is required for public application traffic.
+#trivy:ignore:AWS-0053:exp:2027-01-31
 resource "aws_lb" "this" {
   name               = local.alb_name
   internal           = false
