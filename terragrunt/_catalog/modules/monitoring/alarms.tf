@@ -1,6 +1,7 @@
 locals {
   metrics = merge(
     local.compute_metrics,
+    local.host_metrics,
     local.alb_metrics,
     local.database_metrics,
     local.cache_memory_metrics,

@@ -14,24 +14,58 @@ output "sns_topic_arn" {
 }
 
 output "alarm_names" {
-  description = "CloudWatch alarm names."
+  description = "All CloudWatch alarm names."
 
-  value = {
-    for key, alarm in aws_cloudwatch_metric_alarm.this :
-    key => alarm.alarm_name
-  }
+  value = merge(
+    {
+      for key, alarm in aws_cloudwatch_metric_alarm.this :
+      key => alarm.alarm_name
+    },
+    {
+      for key, alarm in aws_cloudwatch_metric_alarm.logs :
+      key => alarm.alarm_name
+    }
+  )
 }
 
 output "alarm_arns" {
-  description = "CloudWatch alarm ARNs."
+  description = "All CloudWatch alarm ARNs."
 
-  value = {
-    for key, alarm in aws_cloudwatch_metric_alarm.this :
-    key => alarm.arn
-  }
+  value = merge(
+    {
+      for key, alarm in aws_cloudwatch_metric_alarm.this :
+      key => alarm.arn
+    },
+    {
+      for key, alarm in aws_cloudwatch_metric_alarm.logs :
+      key => alarm.arn
+    }
+  )
 }
 
 output "alarm_count" {
-  description = "Number of configured CloudWatch alarms."
-  value       = length(aws_cloudwatch_metric_alarm.this)
+  description = "Total number of operational alarms."
+
+  value = (
+    length(aws_cloudwatch_metric_alarm.this) +
+    length(aws_cloudwatch_metric_alarm.logs) + length(aws_cloudwatch_metric_alarm.agent_heartbeat)
+  )
+}
+
+output "log_metric_filters" {
+  description = "CloudWatch log metric filters."
+
+  value = {
+    for key, filter in aws_cloudwatch_log_metric_filter.this :
+    key => filter.name
+  }
+}
+
+output "saved_queries" {
+  description = "CloudWatch Logs Insights saved queries."
+
+  value = {
+    for key, query in aws_cloudwatch_query_definition.this :
+    key => query.name
+  }
 }

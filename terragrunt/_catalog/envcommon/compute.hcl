@@ -100,6 +100,13 @@ inputs = {
   user_data = templatefile(
     local.bootstrap_template,
     {
+      cloudwatch_config = templatefile(
+        "${get_repo_root()}/terragrunt/_catalog/modules/compute/templates/cloudwatch.json.tftpl",
+        {
+          environment = local.env.environment
+        }
+      )
+
       environment            = local.env.environment
       domain                 = local.domain
       auto_start             = "true"

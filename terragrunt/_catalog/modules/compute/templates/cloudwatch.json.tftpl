@@ -1,0 +1,89 @@
+{
+  "agent": {
+    "metrics_collection_interval": 60,
+    "run_as_user": "root",
+    "region": "us-east-1",
+    "debug": false
+  },
+  "metrics": {
+    "namespace": "Gitea/${environment}",
+    "append_dimensions": {
+      "InstanceId": "$${aws:InstanceId}"
+    },
+    "aggregation_dimensions": [
+      []
+    ],
+    "metrics_collected": {
+      "mem": {
+        "measurement": [
+          "mem_used_percent",
+          "mem_available"
+        ],
+        "metrics_collection_interval": 60
+      },
+      "disk": {
+        "measurement": [
+          "disk_used_percent",
+          "disk_free"
+        ],
+        "metrics_collection_interval": 60,
+        "resources": [
+          "/"
+        ],
+        "drop_device": true,
+        "ignore_file_system_types": [
+          "sysfs",
+          "devtmpfs",
+          "tmpfs",
+          "overlay",
+          "squashfs",
+          "nfs",
+          "nfs4"
+        ]
+      }
+    }
+  },
+  "logs": {
+    "force_flush_interval": 5,
+    "logs_collected": {
+      "journald": {
+        "collect_list": [
+          {
+            "units": [
+              "gitea.service"
+            ],
+            "priority": "info",
+            "log_group_name": "/gitea/${environment}/application",
+            "log_stream_name": "{instance_id}",
+            "filters": [
+              {
+                "type": "exclude",
+                "expression": "(?i)(password|passwd|authorization:|secret_string|access_token|private.key)"
+              }
+            ]
+          },
+          {
+            "units": [
+              "amazon-ssm-agent.service",
+              "systemd-networkd.service",
+              "systemd-resolved.service",
+              "systemd-oomd.service"
+            ],
+            "priority": "warning",
+            "log_group_name": "/gitea/${environment}/system",
+            "log_stream_name": "{instance_id}"
+          }
+        ]
+      },
+      "files": {
+        "collect_list": [
+          {
+            "file_path": "/var/log/gitea-bootstrap-status.log",
+            "log_group_name": "/gitea/${environment}/bootstrap",
+            "log_stream_name": "{instance_id}"
+          }
+        ]
+      }
+    }
+  }
+}

@@ -2,6 +2,39 @@
 set -Eeuo pipefail
 umask 077
 install -d -m 0755 /usr/local/sbin
+install -d -m 0755 /opt/aws/amazon-cloudwatch-agent/etc
+
+install -o root -g root -m 0600 \
+  /dev/null \
+  /var/log/gitea-bootstrap-status.log
+
+bootstrap_status() {
+  printf '%s %s\n' \
+    "$(date -u +%FT%TZ)" \
+    "$1" >> /var/log/gitea-bootstrap-status.log
+}
+
+bootstrap_status "BOOTSTRAP_STARTED"
+
+cat > /opt/aws/amazon-cloudwatch-agent/etc/gitea.json <<'CWCONFIG'
+${cloudwatch_config}
+CWCONFIG
+
+chmod 0600 /opt/aws/amazon-cloudwatch-agent/etc/gitea.json
+
+if /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl \
+  -a fetch-config \
+  -m ec2 \
+  -c file:/opt/aws/amazon-cloudwatch-agent/etc/gitea.json \
+  -s; then
+
+  systemctl enable amazon-cloudwatch-agent
+
+  bootstrap_status "CLOUDWATCH_AGENT_STARTED"
+else
+  bootstrap_status "CLOUDWATCH_AGENT_FAILED"
+  echo "WARNING: CloudWatch Agent configuration failed" >&2
+fi
 cat > /usr/local/sbin/gitea-configure <<'BOOT'
 #!/usr/bin/env bash
 set -Eeuo pipefail
@@ -148,4 +181,15 @@ echo 'Gitea failed health check. Inspect journal locally, redact credentials.'
 exit 1
 BOOT
 chmod 0700 /usr/local/sbin/gitea-configure
-if [[ '${auto_start}' == true ]]; then /usr/local/sbin/gitea-configure; fi
+if [[ '${auto_start}' == true ]]; then
+  bootstrap_status "GITEA_CONFIGURATION_STARTED"
+
+  if /usr/local/sbin/gitea-configure; then
+    bootstrap_status "GITEA_READY"
+  else
+    bootstrap_status "BOOTSTRAP_FAILED"
+    exit 1
+  fi
+else
+  bootstrap_status "GITEA_AUTO_START_DISABLED"
+fi

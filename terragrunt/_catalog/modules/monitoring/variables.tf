@@ -106,3 +106,9 @@ variable "cache_memory_threshold" {
     error_message = "Memory threshold must be between 0 and 100."
   }
 }
+
+variable "enable_agent_heartbeat_alarm" {
+  description = "Enable missing telemetry detection when application instances are expected to run."
+  type        = bool
+  default     = false
+}
