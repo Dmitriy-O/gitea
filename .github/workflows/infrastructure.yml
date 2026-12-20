@@ -707,6 +707,12 @@ jobs:
                 'AccessDeniedException|AccessDenied|UnauthorizedOperation|InvalidParameterValue|NoSuchBucket|NoSuchKey|ExpiredToken|InvalidClientTokenId' \
                 "$PLAN_LOG" | sort -u || true
 
+              echo "AWS API operations involved:"
+
+              grep -Eo \
+                'operation error [[:alnum:]-]+: [[:alnum:]]+|[[:alnum:]-]+:(Get|List|Describe|Head)[[:alnum:]]+' \
+                "$PLAN_LOG" | sort -u || true
+
               exit 1
               ;;
           esac

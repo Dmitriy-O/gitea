@@ -27,6 +27,7 @@ dependency "storage" {
   }
 
   mock_outputs_allowed_terraform_commands = [
+    "init",
     "validate",
     "plan",
   ]
@@ -40,6 +41,7 @@ dependency "cache" {
   }
 
   mock_outputs_allowed_terraform_commands = [
+    "init",
     "validate",
     "plan",
   ]
@@ -71,6 +73,7 @@ dependency "app_config" {
   }
 
   mock_outputs_allowed_terraform_commands = [
+    "init",
     "validate",
     "plan",
   ]

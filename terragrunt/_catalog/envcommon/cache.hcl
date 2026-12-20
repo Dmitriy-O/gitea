@@ -35,6 +35,7 @@ dependency "network" {
   }
 
   mock_outputs_allowed_terraform_commands = [
+    "init",
     "validate",
     "plan",
   ]
@@ -48,6 +49,7 @@ dependency "security_groups" {
   }
 
   mock_outputs_allowed_terraform_commands = [
+    "init",
     "validate",
     "plan",
   ]
