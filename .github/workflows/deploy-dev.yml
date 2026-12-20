@@ -164,11 +164,16 @@ jobs:
                   {
                     allowed: (
                       .change.actions == ["update"] and
-                      (.type == "aws_vpc" or .type == "aws_subnet") and
-                      (.change.before.tags.Project == "gitea") and
-                      (.change.before.tags.Environment == "dev") and
-                      (.change.after.tags.Project == "gitea") and
-                      (.change.after.tags.Environment == "dev") and
+                      .address == "aws_vpc.this" and
+                      .change.before.id == "vpc-08d07adf6ea58f23f" and
+                      .change.before.tags_all.Project == "gitea" and
+                      .change.before.tags_all.Environment == "dev" and
+                      .change.before.tags_all.ManagedBy == "Terraform" and
+                      .change.before.tags_all.Deployment == null and
+                      .change.after.tags_all ==
+                        (.change.before.tags_all + {Deployment: "github-actions"}) and
+                      .change.after.tags ==
+                        (.change.before.tags + {Deployment: "github-actions"}) and
                       (
                         (.change.before | del(.tags, .tags_all)) ==
                         (.change.after | del(.tags, .tags_all))
