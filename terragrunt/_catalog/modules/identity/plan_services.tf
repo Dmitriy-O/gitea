@@ -7,6 +7,34 @@ resource "aws_iam_role_policy" "plan_services_read" {
 
     Statement = [
       {
+        Sid    = "ReadGiteaApplicationParameters"
+        Effect = "Allow"
+
+        Action = [
+          "ssm:GetParameter",
+          "ssm:ListTagsForResource"
+        ]
+
+        Resource = flatten([
+          for environment in ["dev", "prod"] : [
+            for parameter in [
+              "database_host",
+              "database_port",
+              "database_name",
+              "database_username",
+              "cache_host",
+              "cache_port",
+              "s3_bucket",
+              "efs_file_system_id",
+              "efs_access_point_id",
+              "application_port",
+              "environment"
+            ] :
+            "arn:aws:ssm:us-east-1:047472448571:parameter/gitea/${environment}/app/${parameter}"
+          ]
+        ])
+      },
+      {
         Sid    = "ReadApplicationBucketConfiguration"
         Effect = "Allow"
 

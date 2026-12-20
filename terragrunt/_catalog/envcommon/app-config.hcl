@@ -28,6 +28,16 @@ dependency "database" {
 dependency "cache" {
   config_path = "../cache"
 
+  mock_outputs_merge_strategy_with_state = (
+    get_env("GITEA_CI_PREVIEW", "false") == "true" &&
+    contains(
+      ["init", "validate", "plan", "show"],
+      get_terraform_command()
+    )
+    ? "shallow"
+    : "no_merge"
+  )
+
   mock_outputs = {
     primary_endpoint = "valkey.mock.cache.amazonaws.com"
     port             = 6379

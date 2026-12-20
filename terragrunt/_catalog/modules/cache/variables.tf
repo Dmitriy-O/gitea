@@ -93,3 +93,9 @@ variable "auth_token_version" {
     error_message = "Token version must be a positive integer."
   }
 }
+
+variable "ci_preview" {
+  description = "Use an ephemeral placeholder instead of reading the live Valkey token during CI preview."
+  type        = bool
+  default     = false
+}

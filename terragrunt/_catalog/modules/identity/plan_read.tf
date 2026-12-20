@@ -25,6 +25,7 @@ resource "aws_iam_role_policy" "plan_infrastructure_read" {
           "ec2:DescribeNatGateways",
           "ec2:DescribeNetworkAcls",
           "ec2:DescribeNetworkInterfaces",
+          "ec2:DescribeNetworkInterfaceAttribute",
           "ec2:DescribePrefixLists",
           "ec2:DescribeRouteTables",
           "ec2:DescribeSecurityGroups",

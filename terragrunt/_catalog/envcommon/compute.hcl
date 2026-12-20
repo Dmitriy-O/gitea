@@ -38,21 +38,57 @@ terraform {
 
 dependency "network" {
   config_path = "../network"
+
+  mock_outputs = {
+    application_subnet_ids = [
+      "subnet-0123456789abcdef0",
+      "subnet-0123456789abcdef1"
+    ]
+  }
+
+  mock_outputs_allowed_terraform_commands = [
+    "init",
+    "validate",
+    "plan",
+    "show",
+  ]
 }
 
 dependency "security_groups" {
   config_path = "../security-groups"
+
+  mock_outputs = {
+    application_security_group_id = "sg-0123456789abcdef0"
+  }
+
+  mock_outputs_allowed_terraform_commands = [
+    "init",
+    "validate",
+    "plan",
+    "show",
+  ]
 }
 
 dependency "instance_profile" {
   config_path = "../instance-profile"
+
+  mock_outputs = {
+    instance_profile_name = "gitea-${local.env.environment}-ec2"
+  }
+
+  mock_outputs_allowed_terraform_commands = [
+    "init",
+    "validate",
+    "plan",
+    "show",
+  ]
 }
 
 dependency "alb" {
   config_path = "../alb"
 
   mock_outputs = {
-    target_group_arn = "arn:aws:elasticloadbalancing:us-east-1:047472448571:targetgroup/gitea-dev-app/0123456789abcdef"
+    target_group_arn = "arn:aws:elasticloadbalancing:us-east-1:047472448571:targetgroup/gitea-${local.env.environment}-app/0123456789abcdef"
   }
 
   mock_outputs_allowed_terraform_commands = [
@@ -65,10 +101,36 @@ dependency "alb" {
 
 dependency "app_config" {
   config_path = "../app-config"
+
+  mock_outputs = {
+    parameter_path = "/gitea/${local.env.environment}/app"
+
+    database_secret_arn = "arn:aws:secretsmanager:us-east-1:047472448571:secret:gitea/${local.env.environment}/app/database-mock-ABCDEF"
+
+    application_secret_arn = "arn:aws:secretsmanager:us-east-1:047472448571:secret:gitea/${local.env.environment}/app/application-mock-ABCDEF"
+  }
+
+  mock_outputs_allowed_terraform_commands = [
+    "init",
+    "validate",
+    "plan",
+    "show",
+  ]
 }
 
 dependency "cache" {
   config_path = "../cache"
+
+  mock_outputs = {
+    auth_secret_arn = "arn:aws:secretsmanager:us-east-1:047472448571:secret:gitea/${local.env.environment}/valkey/auth-mock-ABCDEF"
+  }
+
+  mock_outputs_allowed_terraform_commands = [
+    "init",
+    "validate",
+    "plan",
+    "show",
+  ]
 }
 
 inputs = {
