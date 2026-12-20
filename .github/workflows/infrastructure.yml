@@ -497,7 +497,376 @@ jobs:
             test "$SECURITY" = success
 
             echo "All infrastructure checks passed."
+  terragrunt-plan:
+    name: Plan ${{ matrix.environment }} / ${{ matrix.component }}
 
+    needs:
+      - changes
+      - infrastructure-checks
+
+    if: >-
+      needs.infrastructure-checks.result == 'success' &&
+      needs.changes.outputs.has_changes == 'true' &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'feat/part3-ci-validation' &&
+      github.actor == 'Dmitriy-O' &&
+      vars.ENABLE_AWS_PLAN == 'true'
+
+    runs-on: ubuntu-24.04
+
+    timeout-minutes: 20
+
+    environment: plan
+
+    permissions:
+      contents: read
+      id-token: write
+
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix: ${{ fromJSON(needs.changes.outputs.matrix) }}
+
+    concurrency:
+      group: >-
+        gitea-plan-${{ matrix.environment }}-${{ matrix.component }}
+      cancel-in-progress: false
+
+    env:
+      AWS_REGION: us-east-1
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_PAGER: ""
+      AWS_EC2_METADATA_DISABLED: "true"
+
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+
+      TG_NON_INTERACTIVE: "true"
+
+      DEPLOY_ENV: ${{ matrix.environment }}
+      COMPONENT: ${{ matrix.component }}
+
+    steps:
+      - name: Checkout reviewed commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Install Terraform and Terragrunt
+        uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db
+        with:
+          version: "2026.3.6"
+          install_args: terraform terragrunt
+
+      - name: Validate selected component
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          case "$DEPLOY_ENV" in
+            dev|prod) ;;
+            *)
+              echo "::error::Unsupported environment"
+              exit 1
+              ;;
+          esac
+
+          case "$COMPONENT" in
+            network|security-groups|storage|database|cache|app-config|instance-profile|alb|compute|image-builder)
+              ;;
+            *)
+              echo "::error::Unsupported component"
+              exit 1
+              ;;
+          esac
+
+          UNIT="terragrunt/environments/$DEPLOY_ENV/$COMPONENT"
+
+          test -f "$UNIT/terragrunt.hcl"
+
+          echo "UNIT=$UNIT" >> "$GITHUB_ENV"
+
+          echo "Selected unit: $UNIT"
+
+      - name: Configure AWS credentials with OIDC
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          role-to-assume: arn:aws:iam::047472448571:role/gitea-plan
+          aws-region: us-east-1
+          role-session-name: gitea-plan-${{ github.run_id }}-${{ strategy.job-index }}
+          role-duration-seconds: 1800
+          allowed-account-ids: "047472448571"
+
+      - name: Verify AWS identity
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          IDENTITY=$(aws sts get-caller-identity --output json)
+
+          ARN=$(jq -r '.Arn' <<< "$IDENTITY")
+
+          ACCOUNT=$(jq -r '.Account' <<< "$IDENTITY")
+
+          test "$ACCOUNT" = "047472448571"
+
+          [[ "$ARN" == arn:aws:sts::047472448571:assumed-role/gitea-plan/* ]]
+
+          echo "AWS account verified"
+          echo "Terraform plan role verified"
+
+      - name: Initialize Terraform
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          cd "$UNIT"
+
+          terragrunt run -- init \
+            -input=false \
+            -no-color
+
+      - name: Validate Terragrunt unit
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          cd "$UNIT"
+
+          terragrunt run -- validate \
+            -no-color
+
+      - name: Generate Terraform plan
+        id: plan
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          cd "$UNIT"
+
+          PLAN_FILE="$RUNNER_TEMP/terraform.tfplan"
+          PLAN_LOG="$RUNNER_TEMP/terraform-plan.log"
+
+          umask 077
+
+          set +e
+
+          terragrunt run -- plan \
+            -input=false \
+            -no-color \
+            -lock-timeout=120s \
+            -detailed-exitcode \
+            -out="$PLAN_FILE" \
+            > "$PLAN_LOG" 2>&1
+
+          RESULT=$?
+
+          set -e
+
+          case "$RESULT" in
+            0)
+              echo "No infrastructure changes"
+              ;;
+            2)
+              echo "Infrastructure changes detected"
+              ;;
+            *)
+              echo "::error::Terraform plan failed for $DEPLOY_ENV/$COMPONENT"
+
+              grep -Eo \
+                'AccessDeniedException|AccessDenied|UnauthorizedOperation|InvalidParameterValue|NoSuchBucket|NoSuchKey|ExpiredToken|InvalidClientTokenId' \
+                "$PLAN_LOG" | sort -u || true
+
+              exit 1
+              ;;
+          esac
+
+          test -s "$PLAN_FILE"
+
+          echo "exit_code=$RESULT" >> "$GITHUB_OUTPUT"
+
+      - name: Extract sanitized plan summary
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          cd "$UNIT"
+
+          PLAN_FILE="$RUNNER_TEMP/terraform.tfplan"
+
+          SUMMARY_FILE="$RUNNER_TEMP/summary-$DEPLOY_ENV-$COMPONENT.json"
+
+          terragrunt run -- show -json "$PLAN_FILE" |
+            jq -e \
+              --arg environment "$DEPLOY_ENV" \
+              --arg component "$COMPONENT" \
+              '
+              if (.format_version | type) != "string"
+              then error("Invalid Terraform plan")
+              else
+                {
+                  environment: $environment,
+                  component: $component,
+
+                  add: (
+                    [
+                      .resource_changes[]? |
+                      select(.mode == "managed") |
+                      select(.change.actions | index("create"))
+                    ] | length
+                  ),
+
+                  change: (
+                    [
+                      .resource_changes[]? |
+                      select(.mode == "managed") |
+                      select(.change.actions | index("update"))
+                    ] | length
+                  ),
+
+                  destroy: (
+                    [
+                      .resource_changes[]? |
+                      select(.mode == "managed") |
+                      select(.change.actions | index("delete"))
+                    ] | length
+                  )
+                }
+              end
+              ' > "$SUMMARY_FILE"
+
+          ADD=$(jq -r '.add' "$SUMMARY_FILE")
+          CHANGE=$(jq -r '.change' "$SUMMARY_FILE")
+          DESTROY=$(jq -r '.destroy' "$SUMMARY_FILE")
+
+          {
+            echo "## Terraform Plan"
+            echo ""
+            echo "| Environment | Component | Add | Change | Destroy |"
+            echo "|---|---|---:|---:|---:|"
+            echo "| $DEPLOY_ENV | $COMPONENT | $ADD | $CHANGE | $DESTROY |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload sanitized plan summary
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: plan-summary-${{ matrix.environment }}-${{ matrix.component }}
+          path: ${{ runner.temp }}/summary-${{ matrix.environment }}-${{ matrix.component }}.json
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Remove temporary plan data
+        if: always()
+        shell: bash
+        run: |
+          rm -f \
+            "$RUNNER_TEMP/terraform.tfplan" \
+            "$RUNNER_TEMP/terraform-plan.log"
+  plan-summary:
+    name: Aggregate Terraform plans
+
+    needs:
+      - changes
+      - terragrunt-plan
+
+    if: >-
+      always() &&
+      !cancelled() &&
+      needs.terragrunt-plan.result == 'success'
+
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    permissions:
+      actions: read
+
+    outputs:
+      report: ${{ steps.aggregate.outputs.report }}
+      additions: ${{ steps.aggregate.outputs.additions }}
+      changes: ${{ steps.aggregate.outputs.changes }}
+      destructions: ${{ steps.aggregate.outputs.destructions }}
+
+    steps:
+      - name: Download sanitized plan summaries
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: plan-summary-*
+          path: ${{ runner.temp }}/plan-summaries
+          merge-multiple: true
+
+      - name: Aggregate Terraform results
+        id: aggregate
+        shell: bash
+        env:
+          EXPECTED_MATRIX: ${{ needs.changes.outputs.matrix }}
+        run: |
+          set -Eeuo pipefail
+
+          cd "$RUNNER_TEMP/plan-summaries"
+
+          jq -s 'sort_by(.environment, .component)' \
+            summary-*.json > combined.json
+
+          jq -e '
+            all(.[];
+              (.environment == "dev" or .environment == "prod")
+              and (.component | test("^[a-z0-9-]+$"))
+              and ([.add, .change, .destroy] |
+                all(.[]; type == "number" and . >= 0 and . == floor))
+            )
+          ' combined.json > /dev/null
+
+          EXPECTED=$(jq -c '
+            .include |
+            map([.environment, .component]) |
+            sort
+          ' <<< "$EXPECTED_MATRIX")
+
+          ACTUAL=$(jq -c '
+            map([.environment, .component]) |
+            sort
+          ' combined.json)
+
+          if [[ "$EXPECTED" != "$ACTUAL" ]]; then
+            echo "::error::Missing or unexpected plan summaries"
+            exit 1
+          fi
+
+          ADD=$(jq '[.[].add] | add // 0' combined.json)
+          CHANGE=$(jq '[.[].change] | add // 0' combined.json)
+          DESTROY=$(jq '[.[].destroy] | add // 0' combined.json)
+
+          {
+            echo "additions=$ADD"
+            echo "changes=$CHANGE"
+            echo "destructions=$DESTROY"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Terraform Plan Results"
+            echo ""
+            echo "| Environment | Component | Add | Change | Destroy |"
+            echo "|---|---|---:|---:|---:|"
+
+            jq -r '
+              .[] |
+              "| \(.environment) | \(.component) | \(.add) | \(.change) | \(.destroy) |"
+            ' combined.json
+
+            echo "| **Total** | | **$ADD** | **$CHANGE** | **$DESTROY** |"
+
+          } > report.md
+
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+
+          {
+            echo "report<<PLAN_REPORT_END"
+            cat report.md
+            echo "PLAN_REPORT_END"
+          } >> "$GITHUB_OUTPUT"
   pr-comment:
     name: Publish infrastructure CI report
     runs-on: ubuntu-24.04
@@ -509,6 +878,8 @@ jobs:
       - validation
       - security
       - infrastructure-checks
+      - terragrunt-plan
+      - plan-summary
 
     if: >-
       always() &&
@@ -538,6 +909,11 @@ jobs:
 
           HIGH: ${{ needs.security.outputs.high }}
           CRITICAL: ${{ needs.security.outputs.critical }}
+          PLAN_STATUS: ${{ needs.terragrunt-plan.result }}
+          PLAN_SUMMARY_STATUS: ${{ needs.plan-summary.result }}
+          PLAN_REPORT: ${{ needs.plan-summary.outputs.report }}
+          HAS_CHANGES: ${{ needs.changes.outputs.has_changes }}
+          PLAN_ENABLED: ${{ vars.ENABLE_AWS_PLAN }}
 
         run: |
           set -Eeuo pipefail
@@ -553,7 +929,25 @@ jobs:
           else
             RESULT="❌ Infrastructure checks failed"
           fi
+          if [[ "$OVERALL" != "success" ]]; then
+            PLAN_REPORT="❌ Plan blocked by static checks."
 
+          elif [[ "$HAS_CHANGES" != "true" ]]; then
+            PLAN_REPORT="No affected infrastructure components."
+
+          elif [[ "$PLAN_ENABLED" != "true" ]]; then
+            PLAN_REPORT="⏸️ AWS Plan is disabled."
+
+          elif [[ "$PLAN_STATUS" == "failure" ]]; then
+            PLAN_REPORT="❌ One or more Terraform plans failed."
+
+          elif [[ "$PLAN_STATUS" != "success" ]]; then
+            PLAN_REPORT="⚠️ Terraform Plan was skipped."
+
+          elif [[ "$PLAN_SUMMARY_STATUS" != "success" ]]; then
+            PLAN_REPORT="❌ Unable to generate plan summary."
+
+          fi
           BODY=$(cat <<EOF
           $MARKER
           ## Gitea Infrastructure CI
@@ -575,7 +969,11 @@ jobs:
           |---|---:|
           | Critical | ${CRITICAL:-N/A} |
           | High | ${HIGH:-N/A} |
+          ---
 
+          $PLAN_REPORT
+
+          ---
           [View workflow and security report]($RUN_URL)
 
           _Automatically generated by GitHub Actions._
@@ -623,3 +1021,68 @@ jobs:
               -d "$PAYLOAD" > /dev/null
 
           fi
+  infrastructure-gate:
+    name: Infrastructure quality gate
+
+    needs:
+      - changes
+      - infrastructure-checks
+      - terragrunt-plan
+      - plan-summary
+
+    if: always()
+
+    runs-on: ubuntu-24.04
+
+    timeout-minutes: 5
+
+    permissions: {}
+
+    steps:
+      - name: Verify infrastructure pipeline
+        shell: bash
+        env:
+          STATIC_STATUS: ${{ needs.infrastructure-checks.result }}
+          PLAN_STATUS: ${{ needs.terragrunt-plan.result }}
+          SUMMARY_STATUS: ${{ needs.plan-summary.result }}
+          HAS_CHANGES: ${{ needs.changes.outputs.has_changes }}
+          ENABLE_AWS_PLAN: ${{ vars.ENABLE_AWS_PLAN }}
+
+        run: |
+          set -Eeuo pipefail
+
+          echo "Static validation: $STATIC_STATUS"
+          echo "Terraform plan: $PLAN_STATUS"
+          echo "Plan summary: $SUMMARY_STATUS"
+
+          if [[ "$STATIC_STATUS" != "success" ]]; then
+            echo "::error::Static infrastructure validation failed"
+            exit 1
+          fi
+
+          if [[ "$HAS_CHANGES" == "false" ]]; then
+            echo "No infrastructure changes detected"
+            exit 0
+          fi
+
+          if [[ "$HAS_CHANGES" != "true" ]]; then
+            echo "::error::Missing component detection result"
+            exit 1
+          fi
+
+          if [[ "$ENABLE_AWS_PLAN" != "true" ]]; then
+            echo "::error::AWS Plan is disabled. PR is not deployment-ready."
+            exit 1
+          fi
+
+          if [[ "$PLAN_STATUS" != "success" ]]; then
+            echo "::error::Terraform plan did not complete successfully"
+            exit 1
+          fi
+
+          if [[ "$SUMMARY_STATUS" != "success" ]]; then
+            echo "::error::Plan summary is missing"
+            exit 1
+          fi
+
+          echo "Infrastructure quality gate passed"

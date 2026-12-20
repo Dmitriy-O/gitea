@@ -1,0 +1,141 @@
+resource "aws_iam_role_policy" "plan_services_read" {
+  name = "${var.project_name}-plan-services-read"
+  role = aws_iam_role.github["plan"].id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+
+    Statement = [
+      {
+        Sid    = "ReadApplicationBucketConfiguration"
+        Effect = "Allow"
+
+        Action = [
+          "s3:GetBucketLocation",
+          "s3:GetBucketVersioning",
+          "s3:GetBucketTagging",
+          "s3:GetBucketPolicy",
+          "s3:GetBucketPolicyStatus",
+          "s3:GetBucketPublicAccessBlock",
+          "s3:GetBucketOwnershipControls",
+          "s3:GetBucketAcl",
+          "s3:GetBucketCORS",
+          "s3:GetBucketLogging",
+          "s3:GetBucketWebsite",
+          "s3:GetBucketNotification",
+          "s3:GetBucketObjectLockConfiguration",
+          "s3:GetEncryptionConfiguration",
+          "s3:GetLifecycleConfiguration",
+          "s3:GetReplicationConfiguration",
+          "s3:GetAccelerateConfiguration",
+          "s3:GetBucketRequestPayment",
+          "s3:ListBucket"
+        ]
+
+        Resource = [
+          "arn:aws:s3:::gitea-dev-objects-047472448571-us-east-1",
+          "arn:aws:s3:::gitea-prod-objects-047472448571-us-east-1"
+        ]
+      },
+
+      {
+        Sid    = "ReadProjectRoleConfiguration"
+        Effect = "Allow"
+
+        Action = [
+          "iam:GetRole",
+          "iam:GetRolePolicy",
+          "iam:ListRolePolicies",
+          "iam:ListAttachedRolePolicies",
+          "iam:ListRoleTags",
+          "iam:ListInstanceProfilesForRole"
+        ]
+
+        Resource = [
+          "arn:aws:iam::047472448571:role/gitea-dev-*",
+          "arn:aws:iam::047472448571:role/gitea-prod-*"
+        ]
+      },
+
+      {
+        Sid    = "ReadProjectInstanceProfiles"
+        Effect = "Allow"
+
+        Action = [
+          "iam:GetInstanceProfile",
+          "iam:ListInstanceProfileTags"
+        ]
+
+        Resource = [
+          "arn:aws:iam::047472448571:instance-profile/gitea-dev-*",
+          "arn:aws:iam::047472448571:instance-profile/gitea-prod-*"
+        ]
+      },
+
+      {
+        Sid    = "ReadSecretMetadataOnly"
+        Effect = "Allow"
+
+        Action = [
+          "secretsmanager:DescribeSecret",
+          "secretsmanager:ListSecretVersionIds",
+          "secretsmanager:GetResourcePolicy"
+        ]
+
+        Resource = [
+          "arn:aws:secretsmanager:us-east-1:047472448571:secret:gitea/dev/*",
+          "arn:aws:secretsmanager:us-east-1:047472448571:secret:gitea/prod/*"
+        ]
+      },
+
+      {
+        Sid    = "ReadMonitoringConfiguration"
+        Effect = "Allow"
+
+        Action = [
+          "logs:DescribeLogGroups",
+          "cloudwatch:DescribeAlarms",
+          "cloudwatch:DescribeAlarmsForMetric",
+          "cloudwatch:ListTagsForResource"
+        ]
+
+        Resource = "*"
+
+        Condition = {
+          StringEquals = {
+            "aws:RequestedRegion" = "us-east-1"
+          }
+        }
+      },
+
+      {
+        Sid    = "ReadProjectLogGroupTags"
+        Effect = "Allow"
+
+        Action = [
+          "logs:ListTagsForResource",
+          "logs:ListTagsLogGroup"
+        ]
+
+        Resource = [
+          "arn:aws:logs:us-east-1:047472448571:log-group:/gitea/dev/*",
+          "arn:aws:logs:us-east-1:047472448571:log-group:/gitea/prod/*"
+        ]
+      },
+
+      {
+        Sid    = "ReadCertificateMetadata"
+        Effect = "Allow"
+
+        Action = [
+          "acm:DescribeCertificate",
+          "acm:ListTagsForCertificate"
+        ]
+
+        Resource = [
+          "arn:aws:acm:us-east-1:047472448571:certificate/*"
+        ]
+      }
+    ]
+  })
+}
