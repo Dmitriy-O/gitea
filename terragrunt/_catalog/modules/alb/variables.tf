@@ -95,21 +95,3 @@ variable "idle_timeout" {
     error_message = "Idle timeout must be between 1 and 4000 seconds."
   }
 }
-
-variable "dev_client_cidr" {
-  description = "Trusted IPv4 address for dev ALB testing."
-  type        = string
-  default     = null
-
-  validation {
-    condition = (
-      var.dev_client_cidr == null ||
-      (
-        can(cidrnetmask(var.dev_client_cidr)) &&
-        endswith(var.dev_client_cidr, "/32")
-      )
-    )
-
-    error_message = "Dev access requires a single IPv4 /32 address."
-  }
-}

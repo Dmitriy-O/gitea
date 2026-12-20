@@ -69,9 +69,6 @@ inputs = {
     dependency.acm.outputs.certificate_arns[local.env.environment]
   ) : null
 
-  dev_client_cidr = local.env.environment == "dev" ? (
-    "${get_env("MY_IP", "")}/32"
-  ) : null
 
   application_port  = 3000
   health_check_path = "/api/healthz"

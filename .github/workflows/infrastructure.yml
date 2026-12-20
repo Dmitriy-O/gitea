@@ -20,6 +20,230 @@ env:
   AWS_EC2_METADATA_DISABLED: "true"
 
 jobs:
+  changes:
+    name: Detect affected infrastructure
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    outputs:
+      matrix: ${{ steps.detect.outputs.matrix }}
+      has_changes: ${{ steps.detect.outputs.has_changes }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Detect changed Terragrunt units
+        id: detect
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -Eeuo pipefail
+
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          from pathlib import Path
+
+          root = Path("terragrunt/environments")
+
+          environments = ("dev", "prod")
+
+          excluded = {
+              "dev-probe",
+          }
+
+          downstream = {
+              "network": {
+                  "security-groups",
+                  "database",
+                  "cache",
+                  "storage",
+                  "alb",
+                  "compute",
+                  "image-builder",
+              },
+              "security-groups": {
+                  "database",
+                  "cache",
+                  "storage",
+                  "alb",
+                  "compute",
+              },
+              "database": {
+                  "app-config",
+              },
+              "cache": {
+                  "app-config",
+                  "instance-profile",
+                  "compute",
+              },
+              "storage": {
+                  "app-config",
+                  "instance-profile",
+              },
+              "app-config": {
+                  "instance-profile",
+                  "compute",
+              },
+              "instance-profile": {
+                  "compute",
+              },
+              "alb": {
+                  "compute",
+              },
+          }
+
+          available = {
+              env: {
+                  path.parent.name
+                  for path in (root / env).glob("*/terragrunt.hcl")
+                  if path.parent.name not in excluded
+              }
+              for env in environments
+          }
+
+          selected = {
+              env: set()
+              for env in environments
+          }
+
+          base = os.environ.get("BASE_SHA")
+          head = os.environ.get("HEAD_SHA")
+
+          if base and head:
+              raw = subprocess.check_output([
+                  "git",
+                  "diff",
+                  "--no-renames",
+                  "--name-only",
+                  "-z",
+                  f"{base}...{head}",
+              ])
+
+              changed = [
+                  os.fsdecode(item)
+                  for item in raw.split(b"\0")
+                  if item
+              ]
+          else:
+              changed = []
+
+              for env in environments:
+                  selected[env].update(available[env])
+
+          for filename in changed:
+              path = Path(filename)
+              parts = path.parts
+
+              if path.suffix == ".md":
+                  continue
+
+              if filename in {
+                  "terragrunt/root.hcl",
+                  "terragrunt/account.hcl",
+                  ".tool-versions",
+              }:
+                  for env in environments:
+                      selected[env].update(available[env])
+
+              elif parts[:3] == (
+                  "terragrunt", "_catalog", "modules"
+              ) and len(parts) >= 4:
+                  module = parts[3]
+
+                  for env in environments:
+                      if module in available[env]:
+                          selected[env].add(module)
+
+              elif parts[:3] == (
+                  "terragrunt", "_catalog", "envcommon"
+              ):
+                  module = path.stem
+
+                  for env in environments:
+                      if module in available[env]:
+                          selected[env].add(module)
+
+              elif parts[:2] == (
+                  "terragrunt", "environments"
+              ) and len(parts) >= 4:
+                  env = parts[2]
+
+                  if env not in environments:
+                      continue
+
+                  if parts[3] == "env.hcl":
+                      selected[env].update(available[env])
+
+                  elif parts[3] in available[env]:
+                      selected[env].add(parts[3])
+
+                  elif (
+                      path.name == "terragrunt.hcl"
+                      and parts[3] not in excluded
+                  ):
+                      raise SystemExit(
+                          "Removed Terragrunt unit requires manual review"
+                      )
+
+          for env in environments:
+              pending = list(selected[env])
+
+              while pending:
+                  component = pending.pop()
+
+                  for dependency in downstream.get(component, set()):
+                      if (
+                          dependency in available[env]
+                          and dependency not in selected[env]
+                      ):
+                          selected[env].add(dependency)
+                          pending.append(dependency)
+
+          matrix = [
+              {
+                  "environment": env,
+                  "component": component,
+              }
+              for env in environments
+              for component in sorted(selected[env])
+          ]
+
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(
+                  "matrix=" + json.dumps({"include": matrix}),
+                  file=output,
+              )
+
+              print(
+                  "has_changes=" + str(bool(matrix)).lower(),
+                  file=output,
+              )
+
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              print("## Affected infrastructure", file=summary)
+              print("", file=summary)
+              print("| Environment | Component |", file=summary)
+              print("|---|---|", file=summary)
+
+              for item in matrix:
+                  print(
+                      f"| {item['environment']} | {item['component']} |",
+                      file=summary,
+                  )
+
+              if not matrix:
+                  print("| — | No environment changes |", file=summary)
+
+          print(json.dumps(matrix, indent=2))
+          PY
   formatting:
     name: Terraform and Terragrunt formatting
 
@@ -130,10 +354,15 @@ jobs:
 
   security:
     name: Trivy infrastructure security
-
     runs-on: ubuntu-24.04
-
     timeout-minutes: 15
+
+    permissions:
+      contents: read
+
+    outputs:
+      high: ${{ steps.report.outputs.high }}
+      critical: ${{ steps.report.outputs.critical }}
 
     steps:
       - name: Checkout repository
@@ -151,40 +380,246 @@ jobs:
         run: trivy --version
 
       - name: Scan Terraform configuration
+        shell: bash
         run: |
+          set -Eeuo pipefail
+
           trivy config \
             --severity HIGH,CRITICAL \
-            --exit-code 1 \
+            --format json \
+            --output "$RUNNER_TEMP/trivy.json" \
+            --exit-code 0 \
             terragrunt/_catalog/modules
 
-  infrastructure-checks:
-    name: Infrastructure checks
+      - name: Generate security report
+        id: report
+        shell: bash
+        run: |
+          set -Eeuo pipefail
 
+          REPORT="$RUNNER_TEMP/trivy.json"
+
+          jq -e '.Results | type == "array"' "$REPORT" > /dev/null
+
+          HIGH=$(jq '
+            [
+              .Results[] |
+              .Misconfigurations[]? |
+              select(.Severity == "HIGH" and .Status == "FAIL")
+            ] | length
+          ' "$REPORT")
+
+          CRITICAL=$(jq '
+            [
+              .Results[] |
+              .Misconfigurations[]? |
+              select(.Severity == "CRITICAL" and .Status == "FAIL")
+            ] | length
+          ' "$REPORT")
+
+          echo "high=$HIGH" >> "$GITHUB_OUTPUT"
+          echo "critical=$CRITICAL" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "## Infrastructure Security Report"
+            echo ""
+            echo "| Severity | Findings |"
+            echo "|---|---:|"
+            echo "| CRITICAL | $CRITICAL |"
+            echo "| HIGH | $HIGH |"
+            echo ""
+            echo "### Findings"
+            echo ""
+            echo "| Rule | Severity | File |"
+            echo "|---|---|---|"
+
+            jq -r '
+              .Results[] |
+              .Target as $file |
+              .Misconfigurations[]? |
+              select(.Status == "FAIL") |
+              "| \(.ID) | \(.Severity) | \($file | gsub("[^a-zA-Z0-9_./-]"; "_")) |"
+            ' "$REPORT"
+
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Enforce security policy
+        shell: bash
+        env:
+          HIGH: ${{ steps.report.outputs.high }}
+          CRITICAL: ${{ steps.report.outputs.critical }}
+        run: |
+          set -Eeuo pipefail
+
+          echo "Critical findings: $CRITICAL"
+          echo "High findings: $HIGH"
+
+          if (( HIGH > 0 || CRITICAL > 0 )); then
+            echo "::error::Infrastructure security checks failed."
+            exit 1
+          fi
+
+          echo "Infrastructure security checks passed."
+
+  infrastructure-checks:
+      name: Infrastructure checks
+      runs-on: ubuntu-24.04
+
+      needs:
+        - changes
+        - formatting
+        - validation
+        - security
+
+      if: always()
+
+      permissions: {}
+
+      steps:
+        - name: Verify all required checks
+          env:
+            CHANGES: ${{ needs.changes.result }}
+            FORMATTING: ${{ needs.formatting.result }}
+            VALIDATION: ${{ needs.validation.result }}
+            SECURITY: ${{ needs.security.result }}
+
+          run: |
+            set -Eeuo pipefail
+
+            echo "Change detection: $CHANGES"
+            echo "Formatting: $FORMATTING"
+            echo "Validation: $VALIDATION"
+            echo "Security: $SECURITY"
+
+            test "$CHANGES" = success
+            test "$FORMATTING" = success
+            test "$VALIDATION" = success
+            test "$SECURITY" = success
+
+            echo "All infrastructure checks passed."
+
+  pr-comment:
+    name: Publish infrastructure CI report
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
 
     needs:
+      - changes
       - formatting
       - validation
       - security
+      - infrastructure-checks
 
-    if: always()
+    if: >-
+      always() &&
+      !cancelled() &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]'
 
-    permissions: {}
+    permissions:
+      pull-requests: write
 
     steps:
-      - name: Verify all required checks
+      - name: Create or update PR comment
+        shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+
+          CHANGES: ${{ needs.changes.result }}
           FORMATTING: ${{ needs.formatting.result }}
           VALIDATION: ${{ needs.validation.result }}
           SECURITY: ${{ needs.security.result }}
+          OVERALL: ${{ needs.infrastructure-checks.result }}
+
+          HIGH: ${{ needs.security.outputs.high }}
+          CRITICAL: ${{ needs.security.outputs.critical }}
 
         run: |
-          echo "Formatting: $FORMATTING"
-          echo "Validation: $VALIDATION"
-          echo "Security: $SECURITY"
+          set -Eeuo pipefail
 
-          test "$FORMATTING" = success
-          test "$VALIDATION" = success
-          test "$SECURITY" = success
+          API="https://api.github.com/repos/$REPOSITORY"
 
-          echo "All infrastructure checks passed."
+          MARKER="<!-- gitea-infrastructure-ci -->"
+
+          RUN_URL="https://github.com/$REPOSITORY/actions/runs/$RUN_ID"
+
+          if [[ "$OVERALL" == "success" ]]; then
+            RESULT="✅ Static infrastructure checks passed"
+          else
+            RESULT="❌ Infrastructure checks failed"
+          fi
+
+          BODY=$(cat <<EOF
+          $MARKER
+          ## Gitea Infrastructure CI
+
+          **$RESULT**
+
+          Commit: \`${HEAD_SHA:0:7}\`
+
+          | Check | Result |
+          |---|---|
+          | Changed components | $CHANGES |
+          | Terraform / Terragrunt formatting | $FORMATTING |
+          | Terraform validation / TFLint | $VALIDATION |
+          | Trivy security scan | $SECURITY |
+
+          ### Security findings
+
+          | Severity | Count |
+          |---|---:|
+          | Critical | ${CRITICAL:-N/A} |
+          | High | ${HIGH:-N/A} |
+
+          [View workflow and security report]($RUN_URL)
+
+          _Automatically generated by GitHub Actions._
+          EOF
+          )
+
+          PAYLOAD=$(jq -n \
+            --arg body "$BODY" \
+            '{body: $body}')
+
+          COMMENTS=$(curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "$API/issues/$PR_NUMBER/comments?per_page=100")
+
+          COMMENT_ID=$(jq -r \
+            --arg marker "$MARKER" \
+            '[.[] |
+              select(.user.login == "github-actions[bot]") |
+              select(.body | startswith($marker))
+            ] | last | .id // empty' <<< "$COMMENTS")
+
+          if [[ -n "$COMMENT_ID" ]]; then
+
+            echo "Updating existing CI comment"
+
+            curl --fail-with-body --silent --show-error \
+              -X PATCH \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              "$API/issues/comments/$COMMENT_ID" \
+              -d "$PAYLOAD" > /dev/null
+
+          else
+
+            echo "Creating CI comment"
+
+            curl --fail-with-body --silent --show-error \
+              -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              "$API/issues/$PR_NUMBER/comments" \
+              -d "$PAYLOAD" > /dev/null
+
+          fi

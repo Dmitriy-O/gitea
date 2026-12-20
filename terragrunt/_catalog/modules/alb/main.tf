@@ -26,6 +26,15 @@ resource "aws_lb" "this" {
 
       error_message = "Production ALB requires deletion protection."
     }
+
+    precondition {
+      condition = (
+        var.environment != "prod" ||
+        local.https_enabled
+      )
+
+      error_message = "Production ALB requires an ACM certificate."
+    }
   }
 
   tags = {
