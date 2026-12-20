@@ -40,7 +40,7 @@ dependency "security_groups" {
 }
 
 dependency "acm" {
-  enabled = local.env.environment == "prod"
+  enabled     = local.env.environment == "prod"
   config_path = "../../../bootstrap/acm"
 
   mock_outputs = {
