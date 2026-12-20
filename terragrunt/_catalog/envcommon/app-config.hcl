@@ -21,6 +21,7 @@ dependency "database" {
     "init",
     "validate",
     "plan",
+    "show",
   ]
 }
 
@@ -36,6 +37,7 @@ dependency "cache" {
     "init",
     "validate",
     "plan",
+    "show",
   ]
 }
 
@@ -52,6 +54,7 @@ dependency "storage" {
     "init",
     "validate",
     "plan",
+    "show",
   ]
 }
 

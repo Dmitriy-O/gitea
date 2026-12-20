@@ -59,6 +59,7 @@ dependency "alb" {
     "init",
     "validate",
     "plan",
+    "show",
   ]
 }
 

@@ -30,6 +30,7 @@ dependency "storage" {
     "init",
     "validate",
     "plan",
+    "show",
   ]
 }
 
@@ -44,6 +45,7 @@ dependency "cache" {
     "init",
     "validate",
     "plan",
+    "show",
   ]
 }
 
@@ -76,5 +78,6 @@ dependency "app_config" {
     "init",
     "validate",
     "plan",
+    "show",
   ]
 }

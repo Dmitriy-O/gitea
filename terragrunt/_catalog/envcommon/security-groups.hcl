@@ -19,6 +19,7 @@ dependency "network" {
     "init",
     "validate",
     "plan",
+    "show",
   ]
 }
 

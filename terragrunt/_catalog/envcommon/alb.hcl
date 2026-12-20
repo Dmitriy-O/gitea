@@ -24,6 +24,7 @@ dependency "network" {
     "init",
     "validate",
     "plan",
+    "show",
   ]
 }
 
@@ -38,6 +39,7 @@ dependency "security_groups" {
     "init",
     "validate",
     "plan",
+    "show",
   ]
 }
 
@@ -56,6 +58,7 @@ dependency "acm" {
     "init",
     "validate",
     "plan",
+    "show",
   ]
 }
 
