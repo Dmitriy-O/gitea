@@ -253,9 +253,26 @@ jobs:
 
     steps:
       - name: Checkout repository
+
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+
+      - name: Install Actionlint
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Validate GitHub Actions workflows
+        shell: bash
+        run: |
+          actionlint \
+            .github/workflows/infrastructure.yml \
+            .github/workflows/application.yml
 
       - name: Install Terraform and Terragrunt
         uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db
@@ -312,11 +329,9 @@ jobs:
           set -Eeuo pipefail
 
           export TF_PLUGIN_CACHE_DIR="$RUNNER_TEMP/terraform-cache"
-
           mkdir -p "$TF_PLUGIN_CACHE_DIR"
 
           for module in terragrunt/_catalog/modules/*; do
-
             [[ -d "$module" ]] || continue
 
             echo "::group::Validate $module"
@@ -330,7 +345,22 @@ jobs:
               -no-color
 
             echo "::endgroup::"
+          done
 
+      - name: Run Terraform architecture tests
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          for module in terragrunt/_catalog/modules/*; do
+            [[ -d "$module/tests" ]] || continue
+
+            echo "::group::Terraform tests - $module"
+
+            terraform -chdir="$module" test \
+              -no-color
+
+            echo "::endgroup::"
           done
 
       - name: Run TFLint
@@ -339,7 +369,6 @@ jobs:
           set -Eeuo pipefail
 
           for module in terragrunt/_catalog/modules/*; do
-
             [[ -d "$module" ]] || continue
 
             echo "::group::TFLint $module"
@@ -349,7 +378,6 @@ jobs:
               --config="$GITHUB_WORKSPACE/.tflint.hcl"
 
             echo "::endgroup::"
-
           done
 
   security:
