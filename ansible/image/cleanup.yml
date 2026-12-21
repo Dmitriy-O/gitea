@@ -1,0 +1,27 @@
+---
+- name: Clean package metadata
+  ansible.builtin.command: dnf clean all
+
+- name: Remove build files and history
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /root/.bash_history
+    - /home/ec2-user/.bash_history
+    - /home/git/.bash_history
+    - /tmp/custom
+    - /tmp/ansible
+
+- name: Reset cloud-init for new instances
+  ansible.builtin.command: cloud-init clean --logs
+
+- name: Reset the systemd machine identity
+  ansible.builtin.copy:
+    dest: /etc/machine-id
+    content: "uninitialized\n"
+    mode: '0444'
+
+- name: Flush image changes
+  ansible.builtin.command: sync
+  changed_when: false

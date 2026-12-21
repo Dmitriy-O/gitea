@@ -1,0 +1,43 @@
+---
+- name: Verify the private dev probe through a local SSM tunnel
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  environment:
+    AWS_REGION: us-east-1
+    AWS_PAGER: ""
+  tasks:
+    - name: Validate instance identifier
+      ansible.builtin.assert:
+        that: instance_id is match('^i-[a-f0-9]+$')
+    - name: Check AWS account
+      ansible.builtin.command: aws sts get-caller-identity --query Account --output text
+      register: caller
+      changed_when: false
+      failed_when: caller.stdout != '047472448571' or caller.rc != 0
+    - name: Verify private, running probe
+      ansible.builtin.command: >-
+        aws ec2 describe-instances --instance-ids {{ instance_id }}
+        --filters Name=tag:Name,Values=gitea-dev-probe Name=instance-state-name,Values=running
+        --query 'Reservations[0].Instances[0]' --output json
+      register: node
+      changed_when: false
+      failed_when: node.rc != 0 or (node.stdout | from_json) is not mapping or (node.stdout | from_json).PublicIpAddress is defined
+    - name: Verify SSM connectivity
+      ansible.builtin.command: >-
+        aws ssm describe-instance-information --filters Key=InstanceIds,Values={{ instance_id }}
+        --query InstanceInformationList[0].PingStatus --output text
+      register: agent
+      changed_when: false
+      failed_when: agent.rc != 0 or agent.stdout != 'Online'
+    - name: Check health and web responses
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:13000{{ item }}"
+        follow_redirects: none
+        status_code: "{{ [200, 302] if item == '/' else [200] }}"
+      loop: [/api/healthz, /]
+    - name: Verify the expected version
+      ansible.builtin.uri:
+        url: http://127.0.0.1:13000/api/v1/version
+      register: release
+      failed_when: release.status != 200 or release.json.version != expected_version

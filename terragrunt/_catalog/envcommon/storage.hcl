@@ -60,5 +60,5 @@ inputs = {
   git_uid = 1001
   git_gid = 1001
 
-  force_destroy = false
+  force_destroy = local.env.environment == "dev" && get_env("GITEA_DISPOSABLE_DEV", "no") == "yes"
 }

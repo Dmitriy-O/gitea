@@ -1,0 +1,273 @@
+name: Plan affected units
+on:
+  workflow_call:
+    inputs:
+      matrix:
+        type: string
+        required: true
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  terragrunt-plan:
+    name: Plan ${{ matrix.environment }} / ${{ matrix.component }}
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor == 'Dmitriy-O' && vars.ENABLE_AWS_PLAN == 'true'
+    runs-on: ubuntu-24.04
+
+    timeout-minutes: 20
+
+    environment: plan
+
+    permissions:
+      contents: read
+      id-token: write
+
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix: ${{ fromJSON(inputs.matrix) }}
+
+    concurrency:
+      group: >-
+        gitea-plan-${{ matrix.environment }}-${{ matrix.component }}
+      cancel-in-progress: false
+
+    env:
+      AWS_REGION: us-east-1
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_PAGER: ""
+      AWS_EC2_METADATA_DISABLED: "true"
+      GITEA_CI_PREVIEW: "true"
+
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+
+      TG_NON_INTERACTIVE: "true"
+
+      DEPLOY_ENV: ${{ matrix.environment }}
+      COMPONENT: ${{ matrix.component }}
+
+    steps:
+      - name: Checkout reviewed commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Install Terraform and Terragrunt
+        uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db
+        with:
+          version: "2026.3.6"
+          install_args: terraform terragrunt
+
+      - name: Validate selected component
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          case "$DEPLOY_ENV" in
+            dev|prod) ;;
+            *)
+              echo "::error::Unsupported environment"
+              exit 1
+              ;;
+          esac
+
+          case "$COMPONENT" in
+            network|security-groups|storage|database|cache|app-config|instance-profile|alb|compute|monitoring|image-builder)
+              ;;
+            *)
+              echo "::error::Unsupported component"
+              exit 1
+              ;;
+          esac
+
+          UNIT="terragrunt/environments/$DEPLOY_ENV/$COMPONENT"
+
+          test -f "$UNIT/terragrunt.hcl"
+
+          echo "UNIT=$UNIT" >> "$GITHUB_ENV"
+
+          echo "Selected unit: $UNIT"
+
+      - name: Configure AWS credentials with OIDC
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          role-to-assume: arn:aws:iam::047472448571:role/gitea-plan
+          aws-region: us-east-1
+          role-session-name: gitea-plan-${{ github.run_id }}-${{ strategy.job-index }}
+          role-duration-seconds: 1800
+          allowed-account-ids: "047472448571"
+
+      - name: Verify AWS identity
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          IDENTITY=$(aws sts get-caller-identity --output json)
+
+          ARN=$(jq -r '.Arn' <<< "$IDENTITY")
+
+          ACCOUNT=$(jq -r '.Account' <<< "$IDENTITY")
+
+          test "$ACCOUNT" = "047472448571"
+
+          [[ "$ARN" == arn:aws:sts::047472448571:assumed-role/gitea-plan/* ]]
+
+          echo "AWS account verified"
+          echo "Terraform plan role verified"
+
+      - name: Initialize Terraform
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          cd "$UNIT"
+
+          terragrunt run -- init \
+            -input=false \
+            -no-color
+
+      - name: Validate Terragrunt unit
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          cd "$UNIT"
+
+          terragrunt run -- validate \
+            -no-color
+
+      - name: Generate Terraform plan
+        id: plan
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          cd "$UNIT"
+
+          PLAN_FILE="$RUNNER_TEMP/terraform.tfplan"
+          PLAN_LOG="$RUNNER_TEMP/terraform-plan.log"
+
+          umask 077
+
+          set +e
+
+          terragrunt run -- plan \
+            -input=false \
+            -no-color \
+            -lock-timeout=120s \
+            -detailed-exitcode \
+            -out="$PLAN_FILE" \
+            > "$PLAN_LOG" 2>&1
+
+          RESULT=$?
+
+          set -e
+
+          case "$RESULT" in
+            0)
+              echo "No infrastructure changes"
+              ;;
+            2)
+              echo "Infrastructure changes detected"
+              ;;
+            *)
+              echo "::error::Terraform plan failed for $DEPLOY_ENV/$COMPONENT"
+
+              grep -Eo \
+                'AccessDeniedException|AccessDenied|UnauthorizedOperation|InvalidParameterValue|NoSuchBucket|NoSuchKey|ExpiredToken|InvalidClientTokenId' \
+                "$PLAN_LOG" | sort -u || true
+
+              echo "AWS API operations involved:"
+
+              grep -Eo \
+                'operation error [[:alnum:]-]+: [[:alnum:]]+|[[:alnum:]-]+:(Get|List|Describe|Head)[[:alnum:]]+' \
+                "$PLAN_LOG" | sort -u || true
+
+              exit 1
+              ;;
+          esac
+
+          test -s "$PLAN_FILE"
+
+          echo "exit_code=$RESULT" >> "$GITHUB_OUTPUT"
+
+      - name: Extract sanitized plan summary
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          cd "$UNIT"
+
+          PLAN_FILE="$RUNNER_TEMP/terraform.tfplan"
+
+          SUMMARY_FILE="$RUNNER_TEMP/summary-$DEPLOY_ENV-$COMPONENT.json"
+
+          terragrunt run -- show -json "$PLAN_FILE" |
+            jq -e \
+              --arg environment "$DEPLOY_ENV" \
+              --arg component "$COMPONENT" \
+              '
+              if (.format_version | type) != "string"
+              then error("Invalid Terraform plan")
+              else
+                {
+                  environment: $environment,
+                  component: $component,
+
+                  add: (
+                    [
+                      .resource_changes[]? |
+                      select(.mode == "managed") |
+                      select(.change.actions | index("create"))
+                    ] | length
+                  ),
+
+                  change: (
+                    [
+                      .resource_changes[]? |
+                      select(.mode == "managed") |
+                      select(.change.actions | index("update"))
+                    ] | length
+                  ),
+
+                  destroy: (
+                    [
+                      .resource_changes[]? |
+                      select(.mode == "managed") |
+                      select(.change.actions | index("delete"))
+                    ] | length
+                  )
+                }
+              end
+              ' > "$SUMMARY_FILE"
+
+          ADD=$(jq -r '.add' "$SUMMARY_FILE")
+          CHANGE=$(jq -r '.change' "$SUMMARY_FILE")
+          DESTROY=$(jq -r '.destroy' "$SUMMARY_FILE")
+
+          {
+            echo "## Terraform Plan"
+            echo ""
+            echo "| Environment | Component | Add | Change | Destroy |"
+            echo "|---|---|---:|---:|---:|"
+            echo "| $DEPLOY_ENV | $COMPONENT | $ADD | $CHANGE | $DESTROY |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload sanitized plan summary
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: plan-summary-${{ matrix.environment }}-${{ matrix.component }}
+          path: ${{ runner.temp }}/summary-${{ matrix.environment }}-${{ matrix.component }}.json
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Remove temporary plan data
+        if: always()
+        shell: bash
+        run: |
+          rm -f \
+            "$RUNNER_TEMP/terraform.tfplan" \
+            "$RUNNER_TEMP/terraform-plan.log"

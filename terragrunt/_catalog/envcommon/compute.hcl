@@ -3,72 +3,23 @@ locals {
     find_in_parent_folders("env.hcl")
   ).locals
 
-  account = read_terragrunt_config(
-    find_in_parent_folders("account.hcl")
-  ).locals
-
   is_prod = local.env.environment == "prod"
 
   bootstrap_template = "${get_repo_root()}/terragrunt/_catalog/modules/compute/templates/runtime.sh.tftpl"
 
-  release_file = "${get_repo_root()}/releases/${local.env.environment}/current.json"
+  preview = get_env("GITEA_CI_PREVIEW", "false") == "true" && contains(["init", "plan", "show", "validate"], get_terraform_command())
+  ami_id  = get_env("GITEA_AMI_ID", local.preview ? "ami-00000000000000000" : "")
 
-  release = fileexists(local.release_file) ? jsondecode(
-    file(local.release_file)
-  ) : null
-
-  release_valid = try(
-    local.release.environment == local.env.environment &&
-    local.release.region == local.account.aws_region &&
-    can(regex("^ami-[0-9a-f]{17}$", local.release.ami_id)) &&
-    (
-      local.is_prod
-      ? local.release.status == "approved"
-      : contains(
-        ["candidate", "approved"],
-        local.release.status
-      )
-    ),
-    false
-  )
-
-  ami_id = (
-    local.release_valid
-    ? local.release.ami_id
-    : (
-      local.is_prod && local.ci_preview && !fileexists(local.release_file)
-      ? "ami-00000000000000000"
-      : ""
-    )
-  )
-
-  domain = local.is_prod ? get_env(
-    "GITEA_PROD_DOMAIN",
-    ""
-  ) : "gitea.test"
-  ci_preview = (
-    get_env("GITEA_CI_PREVIEW", "false") == "true" &&
-    contains(
-      ["init", "validate", "plan", "show"],
-      get_terraform_command()
-    )
-  )
-
-  preview_prod_alb = local.is_prod && local.ci_preview
-
-  preview_target_group_arn = "arn:aws:elasticloadbalancing:us-east-1:047472448571:targetgroup/gitea-prod-app/0123456789abcdef"
+  domain = get_env(local.is_prod ? "GITEA_PROD_DOMAIN" : "GITEA_DEV_DOMAIN", local.preview ? "preview.example.org" : "")
 }
 
 terraform {
   source = "${get_repo_root()}/terragrunt/_catalog/modules//compute"
-
   before_hook "deployment_guard" {
     commands = ["apply"]
-
     execute = [
-      "bash",
-      "-c",
-      "test '${local.env.environment}' = dev || { echo 'Production deployment is not enabled yet'; exit 1; }"
+      "bash", "-ec",
+      "test -n \"$GITEA_AMI_ID\" && test -n \"$GITEA_${upper(local.env.environment)}_DOMAIN\""
     ]
   }
 }
@@ -122,7 +73,6 @@ dependency "instance_profile" {
 }
 
 dependency "alb" {
-  enabled     = !local.preview_prod_alb
   config_path = "../alb"
 
   mock_outputs = {
@@ -138,13 +88,15 @@ dependency "alb" {
 }
 
 dependency "app_config" {
-  config_path = "../app-config"
+  config_path                            = "../app-config"
+  mock_outputs_merge_strategy_with_state = local.preview ? "shallow" : "no_merge"
 
   mock_outputs = {
     parameter_path = "/gitea/${local.env.environment}/app"
 
     database_secret_arn = "arn:aws:secretsmanager:us-east-1:047472448571:secret:gitea/${local.env.environment}/app/database-mock-ABCDEF"
 
+    metrics_secret_arn     = "arn:aws:secretsmanager:us-east-1:047472448571:secret:gitea/${local.env.environment}/app/metrics-mock-ABCDEF"
     application_secret_arn = "arn:aws:secretsmanager:us-east-1:047472448571:secret:gitea/${local.env.environment}/app/application-mock-ABCDEF"
   }
 
@@ -185,11 +137,7 @@ inputs = {
 
   instance_profile_name = dependency.instance_profile.outputs.instance_profile_name
 
-  target_group_arn = (
-    local.preview_prod_alb
-    ? local.preview_target_group_arn
-    : dependency.alb.outputs.target_group_arn
-  )
+  target_group_arn = dependency.alb.outputs.target_group_arn
 
   min_size         = local.is_prod ? 2 : 1
   desired_capacity = local.is_prod ? 2 : 1
@@ -218,6 +166,7 @@ inputs = {
       auto_start             = "true"
       parameter_path         = dependency.app_config.outputs.parameter_path
       database_secret_arn    = dependency.app_config.outputs.database_secret_arn
+      metrics_secret_arn     = dependency.app_config.outputs.metrics_secret_arn
       application_secret_arn = dependency.app_config.outputs.application_secret_arn
       cache_secret_arn       = dependency.cache.outputs.auth_secret_arn
     }

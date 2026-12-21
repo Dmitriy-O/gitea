@@ -6,71 +6,24 @@ build {
   ]
 
   provisioner "file" {
-    source      = "${path.root}/files/gitea.service"
-    destination = "/tmp/gitea.service"
+    source      = "${path.root}/../ansible"
+    destination = "/tmp"
   }
 
   provisioner "file" {
-    content = templatefile(
-      "${path.root}/../gitea/custom/templates/custom/extra_links_footer.tmpl",
-      {
-        gitea_version = var.gitea_version
-        git_sha       = substr(var.git_sha, 0, 7)
-      }
-    )
-
-    destination = "/tmp/extra_links_footer.tmpl"
+    source      = "${path.root}/../gitea/custom"
+    destination = "/tmp"
   }
 
-  provisioner "shell" {
-    execute_command = "chmod +x {{ .Path }} && sudo -n env {{ .Vars }} {{ .Path }}"
-
-    environment_vars = [
-      "GITEA_VERSION=${var.gitea_version}",
-      "GITEA_SHA256=${var.gitea_sha256}",
-      "GIT_UID=${var.git_uid}",
-      "GIT_GID=${var.git_gid}"
-    ]
-
-    scripts = [
-      "${path.root}/scripts/01-install-dependencies.sh",
-      "${path.root}/scripts/02-create-user.sh",
-      "${path.root}/scripts/03-install-gitea.sh",
-      "${path.root}/scripts/04-configure-systemd.sh"
-    ]
-  }
-
+  # The base image has neither Ansible nor a supported controller Python.
   provisioner "shell" {
     inline = [
       "set -eu",
-
-      "sudo install -d -o root -g git -m 0750 /var/lib/gitea/custom/templates/custom",
-
-      "sudo install -o root -g git -m 0640 /tmp/extra_links_footer.tmpl /var/lib/gitea/custom/templates/custom/extra_links_footer.tmpl",
-
-      "sudo -u git test -r /var/lib/gitea/custom/templates/custom/extra_links_footer.tmpl",
-
-      "sudo grep -Fq '${var.gitea_version}' /var/lib/gitea/custom/templates/custom/extra_links_footer.tmpl",
-
-      "sudo grep -Fq '${substr(var.git_sha, 0, 7)}' /var/lib/gitea/custom/templates/custom/extra_links_footer.tmpl",
-
-      "rm -f /tmp/extra_links_footer.tmpl"
-    ]
-  }
-
-  provisioner "shell" {
-    execute_command = "chmod +x {{ .Path }} && sudo -n env {{ .Vars }} {{ .Path }}"
-
-    environment_vars = [
-      "GITEA_VERSION=${var.gitea_version}",
-      "GITEA_SHA256=${var.gitea_sha256}",
-      "GIT_UID=${var.git_uid}",
-      "GIT_GID=${var.git_gid}"
-    ]
-
-    scripts = [
-      "${path.root}/scripts/05-verify.sh",
-      "${path.root}/scripts/06-cleanup.sh"
+      "cloud-init status --wait",
+      "sudo dnf install -y python3.12 python3.12-pip",
+      "sudo python3.12 -m venv /opt/gitea-ansible",
+      "sudo /opt/gitea-ansible/bin/pip install --no-cache-dir -r /tmp/ansible/requirements.txt",
+      "sudo /opt/gitea-ansible/bin/ansible-playbook -i localhost, -c local /tmp/ansible/image.yml -e 'gitea_version=${var.gitea_version} gitea_sha256=${var.gitea_sha256} git_sha=${substr(var.git_sha, 0, 7)} git_uid=${var.git_uid} git_gid=${var.git_gid}'"
     ]
   }
 

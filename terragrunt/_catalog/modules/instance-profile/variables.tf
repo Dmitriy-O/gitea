@@ -43,3 +43,9 @@ variable "application_secret_arns" {
   type        = list(string)
   default     = []
 }
+
+variable "manage_dev_boundary" {
+  description = "Create the dev policy boundary in an operator-managed installation."
+  type        = bool
+  default     = false
+}

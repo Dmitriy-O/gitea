@@ -112,3 +112,18 @@ variable "enable_agent_heartbeat_alarm" {
   type        = bool
   default     = false
 }
+
+variable "efs_id" {
+  description = "Repository file system dimension."
+  type        = string
+}
+
+variable "max_size" {
+  description = "Configured ASG capacity ceiling."
+  type        = number
+}
+
+variable "connection_threshold" {
+  description = "RDS connection warning level for the selected instance size."
+  type        = number
+}

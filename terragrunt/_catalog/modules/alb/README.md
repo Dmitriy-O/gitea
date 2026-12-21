@@ -49,3 +49,7 @@ within the private application network.
 
 The Auto Scaling Group consumes target_group_arn and manages
 EC2 target registration automatically.
+
+## Access logs
+
+ALB delivers raw logs to a separate private SSE-S3 bucket with 7-day dev or 30-day prod expiry. An S3 event invokes a Python Lambda which removes query strings and forwards selected fields into the environment access log group. Terraform packages it with the archive provider. Keep access to raw requests restricted.

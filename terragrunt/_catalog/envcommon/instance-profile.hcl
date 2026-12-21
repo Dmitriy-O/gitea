@@ -50,8 +50,9 @@ dependency "cache" {
 }
 
 inputs = {
-  project_name = "gitea"
-  environment  = local.env.environment
+  manage_dev_boundary = local.env.environment == "dev" && local.env.manage_dev_boundaries
+  project_name        = "gitea"
+  environment         = local.env.environment
 
   s3_bucket_arn = dependency.storage.outputs.s3_bucket_arn
 

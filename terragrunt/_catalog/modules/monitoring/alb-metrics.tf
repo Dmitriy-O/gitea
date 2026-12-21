@@ -10,7 +10,7 @@ locals {
       threshold   = 1
       period      = 60
       evaluations = 3
-      datapoints  = 2
+      datapoints  = 3
       dimensions  = local.alb_dimensions
       missing     = "missing"
     }
@@ -47,10 +47,10 @@ locals {
 
     alb_latency = {
       title       = "Application response time"
-      description = "Average target response time exceeds two seconds."
+      description = "p95 target response time exceeds two seconds."
       namespace   = "AWS/ApplicationELB"
       metric      = "TargetResponseTime"
-      statistic   = "Average"
+      statistic   = "p95"
       comparison  = "GreaterThanOrEqualToThreshold"
       threshold   = 2
       period      = 300

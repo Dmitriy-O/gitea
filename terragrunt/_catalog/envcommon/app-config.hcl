@@ -12,9 +12,10 @@ dependency "database" {
   config_path = "../database"
 
   mock_outputs = {
-    database_address = "postgres.mock.us-east-1.rds.amazonaws.com"
-    database_port    = 5432
-    database_name    = "gitea"
+    master_secret_arn = "arn:aws:secretsmanager:us-east-1:047472448571:secret:rds!db-mock-ABCDEF"
+    database_address  = "postgres.mock.us-east-1.rds.amazonaws.com"
+    database_port     = 5432
+    database_name     = "gitea"
   }
 
   mock_outputs_allowed_terraform_commands = [
@@ -72,10 +73,13 @@ inputs = {
   project_name = "gitea"
   environment  = local.env.environment
 
-  database_address  = dependency.database.outputs.database_address
-  database_port     = dependency.database.outputs.database_port
-  database_name     = dependency.database.outputs.database_name
-  database_username = "gitea_app"
+  master_secret_arn   = dependency.database.outputs.master_secret_arn
+  application_subnets = dependency.network.outputs.application_subnet_ids
+  application_sg      = dependency.sg.outputs.application_security_group_id
+  database_address    = dependency.database.outputs.database_address
+  database_port       = dependency.database.outputs.database_port
+  database_name       = dependency.database.outputs.database_name
+  database_username   = "gitea_app"
 
   cache_endpoint = dependency.cache.outputs.primary_endpoint
   cache_port     = dependency.cache.outputs.port
@@ -86,4 +90,20 @@ inputs = {
   efs_access_point_id = dependency.storage.outputs.efs_access_point_id
 
   secret_version = 1
+}
+
+dependency "network" {
+  config_path = "../network"
+  mock_outputs = {
+    application_subnet_ids = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+  }
+  mock_outputs_allowed_terraform_commands = ["init", "plan", "validate", "show"]
+}
+
+dependency "sg" {
+  config_path = "../security-groups"
+  mock_outputs = {
+    application_security_group_id = "sg-0123456789abcdef0"
+  }
+  mock_outputs_allowed_terraform_commands = ["init", "plan", "validate", "show"]
 }

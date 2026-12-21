@@ -1,5 +1,13 @@
 locals {
   log_queries = {
+    slowest_requests = {
+      group = "access"
+      query = "fields time, path, status, target_ms | filter target_ms >= 0 | sort target_ms desc | limit 50"
+    }
+    top_clients_and_paths = {
+      group = "access"
+      query = "filter ispresent(client) | stats count(*) as requests by client, path | sort requests desc | limit 50"
+    }
     bootstrap_failures = {
       group = "bootstrap"
 

@@ -17,6 +17,12 @@ resource "aws_lb" "this" {
 
   enable_http2 = true
 
+  access_logs {
+    bucket  = aws_s3_bucket.logs.id
+    enabled = true
+  }
+  depends_on = [aws_s3_bucket_policy.logs, aws_s3_bucket_server_side_encryption_configuration.logs]
+
   drop_invalid_header_fields = true
 
   idle_timeout = var.idle_timeout

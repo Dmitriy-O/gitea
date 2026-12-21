@@ -16,6 +16,9 @@ resource "aws_autoscaling_group" "this" {
 
   default_instance_warmup = var.instance_warmup
 
+  enabled_metrics           = ["GroupDesiredCapacity", "GroupInServiceInstances", "GroupMaxSize"]
+  metrics_granularity       = "1Minute"
+  min_elb_capacity          = var.min_size
   wait_for_capacity_timeout = "15m"
 
   launch_template {

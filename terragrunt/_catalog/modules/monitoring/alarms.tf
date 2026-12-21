@@ -1,6 +1,7 @@
 locals {
   metrics = merge(
     local.compute_metrics,
+    local.capacity_metrics,
     local.host_metrics,
     local.alb_metrics,
     local.database_metrics,
@@ -20,7 +21,8 @@ resource "aws_cloudwatch_metric_alarm" "this" {
   metric_name = each.value.metric
   dimensions  = each.value.dimensions
 
-  statistic           = each.value.statistic
+  statistic           = each.key == "alb_latency" ? null : each.value.statistic
+  extended_statistic  = each.key == "alb_latency" ? "p95" : null
   comparison_operator = each.value.comparison
   threshold           = each.value.threshold
 

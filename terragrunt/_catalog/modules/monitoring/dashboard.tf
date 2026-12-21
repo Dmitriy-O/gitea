@@ -3,7 +3,7 @@ locals {
     for index, key in sort(keys(local.metrics)) : {
       type   = "metric"
       x      = (index % 2) * 12
-      y      = floor(index / 2) * 6
+      y      = 12 + floor(index / 2) * 6
       width  = 12
       height = 6
 
@@ -48,6 +48,6 @@ resource "aws_cloudwatch_dashboard" "this" {
   dashboard_body = jsonencode({
     start          = "-PT6H"
     periodOverride = "inherit"
-    widgets        = local.dashboard_widgets
+    widgets        = concat(local.overview_widgets, local.dashboard_widgets)
   })
 }

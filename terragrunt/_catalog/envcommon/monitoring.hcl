@@ -3,6 +3,7 @@ locals {
     find_in_parent_folders("env.hcl")
   ).locals
 
+  preview     = contains(["init", "plan", "validate", "show"], get_terraform_command())
   alert_email = get_env("GITEA_ALERT_EMAIL", "")
 }
 
@@ -11,10 +12,12 @@ terraform {
 }
 
 dependency "compute" {
-  config_path = "../compute"
+  config_path                            = "../compute"
+  mock_outputs_merge_strategy_with_state = local.preview ? "shallow" : "no_merge"
 
   mock_outputs = {
     autoscaling_group_name = "gitea-mock-asg"
+    max_size               = 2
   }
 
   mock_outputs_allowed_terraform_commands = [
@@ -65,7 +68,7 @@ dependency "cache" {
     ]
   }
 
-  mock_outputs_merge_strategy_with_state = "shallow"
+  mock_outputs_merge_strategy_with_state = local.preview ? "shallow" : "no_merge"
 
   mock_outputs_allowed_terraform_commands = [
     "init",
@@ -79,6 +82,11 @@ inputs = {
   project_name = "gitea"
   environment  = local.env.environment
 
+  efs_id                       = dependency.storage.outputs.efs_file_system_id
+  max_size                     = dependency.compute.outputs.max_size
+  connection_threshold         = local.env.environment == "prod" ? 120 : 50
+  enable_agent_heartbeat_alarm = true
+
   autoscaling_group_name = dependency.compute.outputs.autoscaling_group_name
 
   alb_arn_suffix = dependency.alb.outputs.alb_arn_suffix
@@ -89,5 +97,14 @@ inputs = {
 
   cache_cluster_ids = dependency.cache.outputs.cache_cluster_ids
 
+  preview     = contains(["init", "plan", "validate", "show"], get_terraform_command())
   alert_email = local.alert_email != "" ? local.alert_email : null
+}
+
+dependency "storage" {
+  config_path = "../storage"
+  mock_outputs = {
+    efs_file_system_id = "fs-0123456789abcdef0"
+  }
+  mock_outputs_allowed_terraform_commands = ["init", "plan", "validate", "show"]
 }

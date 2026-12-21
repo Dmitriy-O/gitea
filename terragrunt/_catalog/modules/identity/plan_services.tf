@@ -7,15 +7,10 @@ resource "aws_iam_role_policy" "plan_services_read" {
 
     Statement = [
       {
-        Sid    = "DescribeRegionalParameterMetadata"
-        Effect = "Allow"
-
-        Action = [
-          "ssm:DescribeParameters"
-        ]
-
+        Sid      = "ReadRegionalParameterMetadata"
+        Effect   = "Allow"
+        Action   = ["ssm:DescribeParameters"]
         Resource = "*"
-
         Condition = {
           StringEquals = {
             "aws:RequestedRegion" = "us-east-1"
@@ -77,11 +72,19 @@ resource "aws_iam_role_policy" "plan_services_read" {
         ]
 
         Resource = [
+          "arn:aws:s3:::gitea-dev-alb-logs-047472448571-us-east-1",
+          "arn:aws:s3:::gitea-prod-alb-logs-047472448571-us-east-1",
           "arn:aws:s3:::gitea-dev-objects-047472448571-us-east-1",
           "arn:aws:s3:::gitea-prod-objects-047472448571-us-east-1"
         ]
       },
 
+      {
+        Sid      = "ReadDeploymentBoundaries"
+        Effect   = "Allow"
+        Action   = ["iam:GetPolicy", "iam:GetPolicyVersion", "iam:ListPolicyTags"]
+        Resource = ["arn:aws:iam::047472448571:policy/GiteaDevRuntimeBoundary", "arn:aws:iam::047472448571:policy/GiteaImageBuilderBoundary"]
+      },
       {
         Sid    = "ReadProjectRoleConfiguration"
         Effect = "Allow"
@@ -138,6 +141,11 @@ resource "aws_iam_role_policy" "plan_services_read" {
 
         Action = [
           "logs:DescribeLogGroups",
+          "logs:DescribeMetricFilters", "logs:DescribeQueryDefinitions", "logs:DescribeResourcePolicies",
+          "cloudwatch:GetDashboard", "events:DescribeRule", "events:ListTargetsByRule", "events:ListTagsForResource",
+          "sns:GetTopicAttributes", "sns:GetSubscriptionAttributes", "sns:ListTagsForResource",
+          "kms:DescribeKey", "kms:GetKeyPolicy", "kms:ListResourceTags", "kms:GetKeyRotationStatus",
+          "ec2:DescribeFlowLogs",
           "cloudwatch:DescribeAlarms",
           "cloudwatch:DescribeAlarmsForMetric",
           "cloudwatch:ListTagsForResource"
@@ -162,11 +170,19 @@ resource "aws_iam_role_policy" "plan_services_read" {
         ]
 
         Resource = [
+          "arn:aws:logs:us-east-1:047472448571:log-group:/aws/events/gitea-*",
+          "arn:aws:logs:us-east-1:047472448571:log-group:/aws/lambda/gitea-*",
           "arn:aws:logs:us-east-1:047472448571:log-group:/gitea/dev/*",
           "arn:aws:logs:us-east-1:047472448571:log-group:/gitea/prod/*"
         ]
       },
 
+      {
+        Sid      = "ReadGiteaLambdaMetadata"
+        Effect   = "Allow"
+        Action   = ["lambda:GetFunction", "lambda:GetFunctionConfiguration", "lambda:GetPolicy", "lambda:ListVersionsByFunction", "lambda:ListTags", "lambda:GetFunctionCodeSigningConfig"]
+        Resource = "arn:aws:lambda:us-east-1:047472448571:function:gitea-*"
+      },
       {
         Sid    = "ReadCertificateMetadata"
         Effect = "Allow"

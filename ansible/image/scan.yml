@@ -1,0 +1,33 @@
+---
+- name: Allocate temporary scanner workspace
+  ansible.builtin.tempfile:
+    state: directory
+  register: scanner
+
+- name: Scan the provisioned filesystem before Packer takes a snapshot
+  block:
+    - name: Fetch pinned Trivy
+      ansible.builtin.get_url:
+        url: https://github.com/aquasecurity/trivy/releases/download/v0.75.0/trivy_0.75.0_Linux-64bit.tar.gz
+        checksum: sha256:c6e65abddb348e25f10549df887045629cf28cc72453cd1c63acb717316b3f3f
+        dest: "{{ scanner.path }}/trivy.tar.gz"
+        mode: '0600'
+
+    - name: Extract scanner
+      ansible.builtin.unarchive:
+        src: "{{ scanner.path }}/trivy.tar.gz"
+        remote_src: true
+        dest: "{{ scanner.path }}"
+        include: [trivy]
+
+    - name: Block fixed critical vulnerabilities
+      ansible.builtin.command: >-
+        {{ scanner.path }}/trivy rootfs --cache-dir {{ scanner.path }}/cache
+        --skip-dirs {{ scanner.path }} --scanners vuln --severity CRITICAL
+        --ignore-unfixed --exit-code 1 --no-progress --parallel 1 /
+      changed_when: false
+  always:
+    - name: Remove scanner and vulnerability database
+      ansible.builtin.file:
+        path: "{{ scanner.path }}"
+        state: absent

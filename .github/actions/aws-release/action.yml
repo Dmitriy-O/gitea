@@ -1,0 +1,28 @@
+name: Set up AWS deployment
+description: Install pinned tools and obtain short-lived credentials
+inputs:
+  stage:
+    description: Target environment
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db
+      with:
+        version: "2026.3.6"
+        install_args: terraform terragrunt packer
+    - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+      with:
+        role-to-assume: arn:aws:iam::047472448571:role/gitea-apply-${{ inputs.stage }}
+        allowed-account-ids: "047472448571"
+        aws-region: us-east-1
+        role-duration-seconds: 3600
+        role-session-name: gitea-${{ inputs.stage }}-${{ github.run_id }}
+    - shell: bash
+      run: |
+        {
+          echo "AWS_PAGER="
+          echo "TF_IN_AUTOMATION=true"
+          echo "TG_NON_INTERACTIVE=true"
+          echo "TF_INPUT=false"
+        } >> "$GITHUB_ENV"

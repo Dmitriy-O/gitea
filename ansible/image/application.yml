@@ -1,0 +1,95 @@
+---
+- name: Create the EFS group
+  ansible.builtin.group:
+    name: git
+    gid: "{{ git_gid }}"
+
+- name: Lock the service account password
+  ansible.builtin.user:
+    name: git
+    uid: "{{ git_uid }}"
+    group: git
+    home: /home/git
+    shell: /bin/bash
+    password_lock: true
+
+- name: Prepare application directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: git
+    group: git
+    mode: '0750'
+  loop:
+    - "{{ work_path }}"
+    - "{{ work_path }}/data"
+    - "{{ work_path }}/log"
+    - "{{ work_path }}/repositories"
+
+- name: Prepare protected configuration
+  ansible.builtin.file:
+    path: /etc/gitea
+    state: directory
+    owner: root
+    group: git
+    mode: '0750'
+
+- name: Install verified release
+  ansible.builtin.get_url:
+    url: "https://dl.gitea.com/gitea/{{ gitea_version }}/gitea-{{ gitea_version }}-linux-amd64"
+    dest: /usr/local/bin/gitea
+    checksum: "sha256:{{ gitea_sha256 }}"
+    owner: root
+    group: root
+    mode: '0755'
+    timeout: 120
+  retries: 4
+  delay: 5
+
+- name: Bake the RDS trust store while internet access is available
+  ansible.builtin.get_url:
+    url: https://truststore.pki.rds.amazonaws.com/us-east-1/us-east-1-bundle.pem
+    dest: /etc/gitea/rds.pem
+    mode: '0644'
+
+- name: Copy all custom assets
+  ansible.builtin.copy:
+    src: /tmp/custom/
+    dest: "{{ work_path }}/custom/"
+    owner: root
+    group: git
+    directory_mode: '0750'
+    mode: '0640'
+
+- name: Stamp the footer
+  ansible.builtin.template:
+    src: /tmp/custom/templates/custom/extra_links_footer.tmpl
+    dest: "{{ work_path }}/custom/templates/custom/extra_links_footer.tmpl"
+    owner: root
+    group: git
+    mode: '0640'
+
+- name: Install the offline startup playbook
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/runtime/"
+    dest: /opt/gitea-runtime/
+    directory_mode: '0700'
+    mode: '0600'
+
+- name: Keep the offline test harness out of the AMI
+  ansible.builtin.file:
+    path: /opt/gitea-runtime/test-render.yml
+    state: absent
+
+- name: Install the systemd unit
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/image/gitea.service"
+    dest: /etc/systemd/system/gitea.service
+    mode: '0644'
+
+- name: Enable only SSM before first boot
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: "{{ item != 'gitea' }}"
+    daemon_reload: true
+  loop: [amazon-ssm-agent, rsyslog, gitea]

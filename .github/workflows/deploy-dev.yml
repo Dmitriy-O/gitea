@@ -36,7 +36,7 @@ jobs:
     if: >-
       github.repository == 'Dmitriy-O/gitea' &&
       github.ref == 'refs/heads/main' &&
-      vars.ENABLE_DEV_DEPLOY == 'true'
+      vars.ENABLE_DEV_DEPLOY == 'true' && vars.ENABLE_RELEASES != 'true'
 
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -79,7 +79,7 @@ jobs:
 
     if: >-
       github.ref == 'refs/heads/main' &&
-      vars.ENABLE_DEV_DEPLOY == 'true'
+      vars.ENABLE_DEV_DEPLOY == 'true' && vars.ENABLE_RELEASES != 'true'
 
     runs-on: ubuntu-24.04
     timeout-minutes: 30

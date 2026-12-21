@@ -75,3 +75,5 @@ The EC2 role does not require static AWS access keys.
 
 The role is intended to be attached through an EC2 launch
 template with IMDSv2 enforcement.
+
+When manage_dev_boundary is enabled on a fresh dev account, Terraform derives the ceiling from the same scoped policy documents as the role. Keep it disabled for an existing externally managed boundary.

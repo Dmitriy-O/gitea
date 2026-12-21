@@ -17,6 +17,8 @@ output "alarm_names" {
   description = "All CloudWatch alarm names."
 
   value = merge(
+    { alb_5xx_rate = aws_cloudwatch_metric_alarm.error_rate.alarm_name },
+    { for alarm in aws_cloudwatch_metric_alarm.agent_heartbeat : "heartbeat" => alarm.alarm_name },
     {
       for key, alarm in aws_cloudwatch_metric_alarm.this :
       key => alarm.alarm_name
@@ -32,6 +34,8 @@ output "alarm_arns" {
   description = "All CloudWatch alarm ARNs."
 
   value = merge(
+    { alb_5xx_rate = aws_cloudwatch_metric_alarm.error_rate.arn },
+    { for alarm in aws_cloudwatch_metric_alarm.agent_heartbeat : "heartbeat" => alarm.arn },
     {
       for key, alarm in aws_cloudwatch_metric_alarm.this :
       key => alarm.arn
@@ -47,7 +51,7 @@ output "alarm_count" {
   description = "Total number of operational alarms."
 
   value = (
-    length(aws_cloudwatch_metric_alarm.this) +
+    1 + length(aws_cloudwatch_metric_alarm.this) +
     length(aws_cloudwatch_metric_alarm.logs) + length(aws_cloudwatch_metric_alarm.agent_heartbeat)
   )
 }

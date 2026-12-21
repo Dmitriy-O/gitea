@@ -1,4 +1,8 @@
-mock_provider "aws" {}
+mock_provider "aws" {
+  mock_data "aws_caller_identity" {
+    defaults = { account_id = "047472448571" }
+  }
+}
 
 variables {
   project_name = "gitea"

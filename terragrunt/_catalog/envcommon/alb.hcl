@@ -54,7 +54,7 @@ dependency "security_groups" {
 }
 
 dependency "acm" {
-  enabled     = local.env.environment == "prod" && !local.ci_preview
+  enabled     = !local.ci_preview
   config_path = "../../../bootstrap/acm"
 
   mock_outputs = {
@@ -81,11 +81,11 @@ inputs = {
 
   security_group_id = dependency.security_groups.outputs.alb_security_group_id
 
-  certificate_arn = local.env.environment == "prod" ? (
+  certificate_arn = (
     local.ci_preview
     ? local.preview_certificate_arn
     : dependency.acm.outputs.certificate_arns[local.env.environment]
-  ) : null
+  )
 
 
   application_port  = 3000

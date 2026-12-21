@@ -1,5 +1,6 @@
 resource "aws_sns_topic" "operations" {
-  name = "${local.name_prefix}-operations"
+  kms_master_key_id = aws_kms_key.notifications.arn
+  name              = "${local.name_prefix}-operations"
 
   tags = merge(local.tags, {
     Name = "${local.name_prefix}-operations"
