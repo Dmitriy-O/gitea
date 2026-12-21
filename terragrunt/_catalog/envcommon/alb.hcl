@@ -6,7 +6,7 @@ locals {
   ci_preview = (
     get_env("GITEA_CI_PREVIEW", "false") == "true" &&
     contains(
-      ["init", "validate", "plan", "show"],
+      ["init", "validate", "plan", "show", "output"],
       get_terraform_command()
     )
   )

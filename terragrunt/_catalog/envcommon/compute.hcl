@@ -7,7 +7,7 @@ locals {
 
   bootstrap_template = "${get_repo_root()}/terragrunt/_catalog/modules/compute/templates/runtime.sh.tftpl"
 
-  preview = get_env("GITEA_CI_PREVIEW", "false") == "true" && contains(["init", "plan", "show", "validate"], get_terraform_command())
+  preview = get_env("GITEA_CI_PREVIEW", "false") == "true" && contains(["init", "plan", "show", "validate", "output"], get_terraform_command())
   ami_id  = get_env("GITEA_AMI_ID", local.preview ? "ami-00000000000000000" : "")
 
   domain = get_env(local.is_prod ? "GITEA_PROD_DOMAIN" : "GITEA_DEV_DOMAIN", local.preview ? "preview.example.org" : "")
