@@ -59,46 +59,53 @@ jobs:
               "dev-probe",
           }
 
-          downstream = {
-              "network": {
-                  "security-groups",
-                  "database",
-                  "cache",
-                  "storage",
-                  "alb",
-                  "compute",
-                  "image-builder",
-              },
-              "security-groups": {
-                  "database",
-                  "cache",
-                  "storage",
-                  "alb",
-                  "compute",
-              },
-              "database": {
-                  "app-config",
-              },
-              "cache": {
-                  "app-config",
-                  "instance-profile",
-                  "compute",
-              },
-              "storage": {
-                  "app-config",
-                  "instance-profile",
-              },
-              "app-config": {
-                  "instance-profile",
-                  "compute",
-              },
-              "instance-profile": {
-                  "compute",
-              },
-              "alb": {
-                  "compute",
-              },
-          }
+                    downstream = {
+                        "network": {
+                            "security-groups",
+                            "database",
+                            "cache",
+                            "storage",
+                            "alb",
+                            "compute",
+                            "image-builder",
+                        },
+                        "security-groups": {
+                            "database",
+                            "cache",
+                            "storage",
+                            "alb",
+                            "compute",
+                        },
+                        "database": {
+                            "app-config",
+                            "monitoring",
+                        },
+                        "cache": {
+                            "app-config",
+                            "instance-profile",
+                            "compute",
+                            "monitoring",
+                        },
+                        "storage": {
+                            "app-config",
+                            "instance-profile",
+                        },
+                        "app-config": {
+                            "instance-profile",
+                            "compute",
+                        },
+                        "instance-profile": {
+                            "compute",
+                        },
+                        "alb": {
+                            "compute",
+                            "monitoring",
+                        },
+                        "compute": {
+                            "monitoring",
+                        },
+                    }
+
 
           available = {
               env: {
@@ -536,8 +543,8 @@ jobs:
       needs.infrastructure-checks.result == 'success' &&
       needs.changes.outputs.has_changes == 'true' &&
       github.event_name == 'pull_request' &&
+      github.event.pull_request.base.ref == 'main' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.head.ref == 'feat/part3-ci-validation' &&
       github.actor == 'Dmitriy-O' &&
       vars.ENABLE_AWS_PLAN == 'true'
 
@@ -603,7 +610,7 @@ jobs:
           esac
 
           case "$COMPONENT" in
-            network|security-groups|storage|database|cache|app-config|instance-profile|alb|compute|image-builder)
+            network|security-groups|storage|database|cache|app-config|instance-profile|alb|compute|image-builder|monitoring)
               ;;
             *)
               echo "::error::Unsupported component"

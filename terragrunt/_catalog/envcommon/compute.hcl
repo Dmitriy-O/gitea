@@ -20,6 +20,17 @@ locals {
     "GITEA_PROD_DOMAIN",
     ""
   ) : "gitea.test"
+  ci_preview = (
+    get_env("GITEA_CI_PREVIEW", "false") == "true" &&
+    contains(
+      ["init", "validate", "plan", "show"],
+      get_terraform_command()
+    )
+  )
+
+  preview_prod_alb = local.is_prod && local.ci_preview
+
+  preview_target_group_arn = "arn:aws:elasticloadbalancing:us-east-1:047472448571:targetgroup/gitea-prod-app/0123456789abcdef"
 }
 
 terraform {
@@ -85,6 +96,7 @@ dependency "instance_profile" {
 }
 
 dependency "alb" {
+  enabled     = !local.preview_prod_alb
   config_path = "../alb"
 
   mock_outputs = {
@@ -147,7 +159,11 @@ inputs = {
 
   instance_profile_name = dependency.instance_profile.outputs.instance_profile_name
 
-  target_group_arn = dependency.alb.outputs.target_group_arn
+  target_group_arn = (
+    local.preview_prod_alb
+    ? local.preview_target_group_arn
+    : dependency.alb.outputs.target_group_arn
+  )
 
   min_size         = local.is_prod ? 2 : 1
   desired_capacity = local.is_prod ? 2 : 1

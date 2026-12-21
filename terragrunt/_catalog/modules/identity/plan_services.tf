@@ -7,6 +7,22 @@ resource "aws_iam_role_policy" "plan_services_read" {
 
     Statement = [
       {
+        Sid    = "DescribeRegionalParameterMetadata"
+        Effect = "Allow"
+
+        Action = [
+          "ssm:DescribeParameters"
+        ]
+
+        Resource = "*"
+
+        Condition = {
+          StringEquals = {
+            "aws:RequestedRegion" = "us-east-1"
+          }
+        }
+      },
+      {
         Sid    = "ReadGiteaApplicationParameters"
         Effect = "Allow"
 
