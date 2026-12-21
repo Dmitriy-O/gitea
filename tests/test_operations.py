@@ -22,7 +22,7 @@ class Operations(unittest.TestCase):
 
     @patch.object(deploy, "aws")
     def test_rollout(self, aws):
-        template = {"Version": "3"}
+        template = {"LaunchTemplateId": "lt-new", "Version": "3"}
         group = dict(DesiredCapacity=1, LaunchTemplate=template, Instances=[
             dict(HealthStatus="Healthy", LifecycleState="InService", InstanceId="i-01", LaunchTemplate=template)
         ])

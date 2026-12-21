@@ -30,8 +30,12 @@ def ready(group, ami, refresh):
         return False
     if not instances or len(instances) != group["DesiredCapacity"]:
         return False
+    template = group["LaunchTemplate"]
+    if not template.get("LaunchTemplateId") or not template.get("Version"):
+        return False
     if not all(i["HealthStatus"] == "Healthy" and i["LifecycleState"] == "InService"
-               and i["LaunchTemplate"]["Version"] == group["LaunchTemplate"]["Version"]
+               and (i.get("LaunchTemplate") or {}).get("LaunchTemplateId") == template["LaunchTemplateId"]
+               and (i.get("LaunchTemplate") or {}).get("Version") == template["Version"]
                for i in instances):
         return False
     nodes = aws("ec2", "describe-instances", "--instance-ids", *[i["InstanceId"] for i in instances],
