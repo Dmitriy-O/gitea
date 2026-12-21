@@ -62,4 +62,10 @@ inputs = {
     application_secret_arn = dependency.config.outputs.application_secret_arn
     cache_secret_arn       = dependency.cache.outputs.auth_secret_arn
   })
+  cloudwatch_config = templatefile(
+    "${get_repo_root()}/terragrunt/_catalog/modules/compute/templates/cloudwatch.json.tftpl",
+    {
+      environment = "dev"
+    }
+  )
 }

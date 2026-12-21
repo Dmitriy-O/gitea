@@ -59,52 +59,52 @@ jobs:
               "dev-probe",
           }
 
-                    downstream = {
-                        "network": {
-                            "security-groups",
-                            "database",
-                            "cache",
-                            "storage",
-                            "alb",
-                            "compute",
-                            "image-builder",
-                        },
-                        "security-groups": {
-                            "database",
-                            "cache",
-                            "storage",
-                            "alb",
-                            "compute",
-                        },
-                        "database": {
-                            "app-config",
-                            "monitoring",
-                        },
-                        "cache": {
-                            "app-config",
-                            "instance-profile",
-                            "compute",
-                            "monitoring",
-                        },
-                        "storage": {
-                            "app-config",
-                            "instance-profile",
-                        },
-                        "app-config": {
-                            "instance-profile",
-                            "compute",
-                        },
-                        "instance-profile": {
-                            "compute",
-                        },
-                        "alb": {
-                            "compute",
-                            "monitoring",
-                        },
-                        "compute": {
-                            "monitoring",
-                        },
-                    }
+          downstream = {
+              "network": {
+                  "security-groups",
+                  "database",
+                  "cache",
+                  "storage",
+                  "alb",
+                  "compute",
+                  "image-builder",
+              },
+              "security-groups": {
+                  "database",
+                  "cache",
+                  "storage",
+                  "alb",
+                  "compute",
+              },
+              "database": {
+                  "app-config",
+                  "monitoring",
+              },
+              "cache": {
+                  "app-config",
+                  "instance-profile",
+                  "compute",
+                  "monitoring",
+              },
+              "storage": {
+                  "app-config",
+                  "instance-profile",
+              },
+              "app-config": {
+                  "instance-profile",
+                  "compute",
+              },
+              "instance-profile": {
+                  "compute",
+              },
+              "alb": {
+                  "compute",
+                  "monitoring",
+              },
+              "compute": {
+                  "monitoring",
+              },
+          }
 
 
           available = {
@@ -150,6 +150,28 @@ jobs:
               parts = path.parts
 
               if path.suffix == ".md":
+                  continue
+
+              if (
+                  len(parts) == 3
+                  and parts[0] == "releases"
+                  and parts[1] in environments
+                  and parts[2] == "current.json"
+              ):
+                  env = parts[1]
+
+                  if not path.is_file():
+                      raise SystemExit(
+                          f"Release manifest removed: {filename}"
+                      )
+
+                  if "compute" not in available[env]:
+                      raise SystemExit(
+                          f"Compute unit missing for {env}"
+                      )
+
+                  selected[env].add("compute")
+
                   continue
 
               if filename in {
@@ -251,6 +273,78 @@ jobs:
 
           print(json.dumps(matrix, indent=2))
           PY
+
+  release-validation:
+    name: Validate release manifests
+
+    runs-on: ubuntu-24.04
+
+    timeout-minutes: 5
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+
+      - name: Validate application release metadata
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          test -f releases/dev/current.json
+
+          for environment in dev prod; do
+            manifest="releases/$environment/current.json"
+
+            if [[ ! -f "$manifest" ]]; then
+              echo "No release configured for $environment"
+              continue
+            fi
+
+            echo "Validating $manifest"
+
+            jq -e --arg env "$environment" '
+              type == "object" and
+
+              .environment == $env and
+
+              .region == "us-east-1" and
+
+              (.ami_id | type == "string") and
+              (.ami_id | test("^ami-[0-9a-f]{17}$")) and
+              .ami_id != "ami-00000000000000000" and
+
+              (.gitea_version | type == "string") and
+              (.gitea_version | test("^[0-9]+[.][0-9]+[.][0-9]+$")) and
+
+              has("previous_ami_id") and
+
+              (
+                .previous_ami_id == null or
+                (
+                  (.previous_ami_id | type == "string") and
+                  (.previous_ami_id | test("^ami-[0-9a-f]{17}$")) and
+                  .previous_ami_id != .ami_id
+                )
+              ) and
+
+              (
+                if $env == "prod"
+                then .status == "approved"
+                else (
+                  .status == "candidate" or
+                  .status == "approved"
+                )
+                end
+              )
+            ' "$manifest" > /dev/null
+
+            echo "Release manifest is valid: $environment"
+          done
   formatting:
     name: Terraform and Terragrunt formatting
 
@@ -496,42 +590,108 @@ jobs:
 
           echo "Infrastructure security checks passed."
 
+  workflow-validation:
+    name: Validate embedded workflow Python
+
+    runs-on: ubuntu-24.04
+
+    timeout-minutes: 5
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+
+      - name: Check embedded Python syntax
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          python3 - <<'CHECK'
+          from pathlib import Path
+          import re
+          import textwrap
+
+          total = 0
+
+          for path in Path(".github/workflows").glob("*.yml"):
+              content = path.read_text()
+
+              blocks = re.findall(
+                  r"python3\s+-\s+<<'PY'\s*\n(.*?)^\s*PY\s*$",
+                  content,
+                  flags=re.MULTILINE | re.DOTALL,
+              )
+
+              for index, block in enumerate(blocks, 1):
+                  compile(
+                      textwrap.dedent(block),
+                      str(path),
+                      "exec",
+                  )
+
+                  print(f"PASS: {path} Python block {index}")
+                  total += 1
+
+          if total == 0:
+              raise SystemExit("No embedded Python blocks detected")
+
+          print(f"Validated {total} Python blocks")
+          CHECK
+
   infrastructure-checks:
-      name: Infrastructure checks
-      runs-on: ubuntu-24.04
+    name: Infrastructure checks
 
-      needs:
-        - changes
-        - formatting
-        - validation
-        - security
+    runs-on: ubuntu-24.04
 
-      if: always()
+    timeout-minutes: 5
 
-      permissions: {}
+    needs:
+      - changes
+      - release-validation
+      - formatting
+      - validation
+      - security
 
-      steps:
-        - name: Verify all required checks
-          env:
-            CHANGES: ${{ needs.changes.result }}
-            FORMATTING: ${{ needs.formatting.result }}
-            VALIDATION: ${{ needs.validation.result }}
-            SECURITY: ${{ needs.security.result }}
+    if: always()
 
-          run: |
-            set -Eeuo pipefail
+    permissions: {}
 
-            echo "Change detection: $CHANGES"
-            echo "Formatting: $FORMATTING"
-            echo "Validation: $VALIDATION"
-            echo "Security: $SECURITY"
+    steps:
+      - name: Verify all required checks
+        shell: bash
 
-            test "$CHANGES" = success
-            test "$FORMATTING" = success
-            test "$VALIDATION" = success
-            test "$SECURITY" = success
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          RELEASE: ${{ needs.release-validation.result }}
+          FORMATTING: ${{ needs.formatting.result }}
+          VALIDATION: ${{ needs.validation.result }}
+          SECURITY: ${{ needs.security.result }}
 
-            echo "All infrastructure checks passed."
+        run: |
+          set -Eeuo pipefail
+
+          echo "Change detection: $CHANGES"
+          echo "Release validation: $RELEASE"
+          echo "Formatting: $FORMATTING"
+          echo "Terraform validation: $VALIDATION"
+          echo "Security: $SECURITY"
+
+          if [[ "$CHANGES" != "success" ||
+                "$RELEASE" != "success" ||
+                "$FORMATTING" != "success" ||
+                "$VALIDATION" != "success" ||
+                "$SECURITY" != "success" ]]; then
+
+            echo "::error::Infrastructure checks failed."
+            exit 1
+          fi
+
+          echo "All infrastructure checks passed."
   terragrunt-plan:
     name: Plan ${{ matrix.environment }} / ${{ matrix.component }}
 

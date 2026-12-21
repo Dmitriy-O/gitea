@@ -11,9 +11,35 @@ locals {
 
   bootstrap_template = "${get_repo_root()}/terragrunt/_catalog/modules/compute/templates/runtime.sh.tftpl"
 
-  ami_id = get_env(
-    "GITEA_AMI_ID",
-    "ami-07223b843b93ea3d9"
+  release_file = "${get_repo_root()}/releases/${local.env.environment}/current.json"
+
+  release = fileexists(local.release_file) ? jsondecode(
+    file(local.release_file)
+  ) : null
+
+  release_valid = try(
+    local.release.environment == local.env.environment &&
+    local.release.region == local.account.aws_region &&
+    can(regex("^ami-[0-9a-f]{17}$", local.release.ami_id)) &&
+    (
+      local.is_prod
+      ? local.release.status == "approved"
+      : contains(
+        ["candidate", "approved"],
+        local.release.status
+      )
+    ),
+    false
+  )
+
+  ami_id = (
+    local.release_valid
+    ? local.release.ami_id
+    : (
+      local.is_prod && local.ci_preview && !fileexists(local.release_file)
+      ? "ami-00000000000000000"
+      : ""
+    )
   )
 
   domain = local.is_prod ? get_env(
@@ -180,6 +206,13 @@ inputs = {
   user_data = templatefile(
     local.bootstrap_template,
     {
+      cloudwatch_config = templatefile(
+        "${get_repo_root()}/terragrunt/_catalog/modules/compute/templates/cloudwatch.json.tftpl",
+        {
+          environment = local.env.environment
+        }
+      )
+
       environment            = local.env.environment
       domain                 = local.domain
       auto_start             = "true"
