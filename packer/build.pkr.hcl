@@ -27,6 +27,16 @@ build {
     ]
   }
 
+  provisioner "shell" {
+    inline = [
+      "set -eu",
+      "echo 'Removing Ansible build workspace'",
+      "sudo rm -rf -- /tmp/ansible",
+      "sudo test ! -e /tmp/ansible",
+      "sudo sync"
+    ]
+  }
+
   post-processor "manifest" {
     output     = "${path.root}/manifest.json"
     strip_path = true
