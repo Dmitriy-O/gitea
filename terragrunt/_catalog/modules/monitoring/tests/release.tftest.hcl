@@ -7,6 +7,9 @@ mock_provider "aws" {
 }
 
 variables {
+  max_size                = 2
+  connection_threshold    = 50
+  efs_id                  = "fs-0123456789abcdef0"
   project_name            = "gitea"
   environment             = "dev"
   autoscaling_group_name  = "gitea-dev-asg"
