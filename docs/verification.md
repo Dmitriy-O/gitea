@@ -1,5 +1,7 @@
 # Verification
 
+[Evidence for PR #1 at 7efee1e](evidence-2026-12-21.md) — dated results, limitations and live inventory instructions.
+
 ## Local checks
 
 Use a clean checkout with Python 3.12, Git, the pinned tools, and actionlint 1.7.12. Run from the repository root. The test suite creates disposable fixtures. It does not need cloud credentials.

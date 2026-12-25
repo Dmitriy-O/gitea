@@ -55,6 +55,14 @@ jobs:
       - uses: ./.github/actions/aws-release
         with:
           stage: dev
+      - name: Verify issued certificate before any deployment
+        env:
+          GITEA_DEV_DOMAIN: ${{ vars.GITEA_DEV_DOMAIN }}
+          GITEA_ALERT_EMAIL: ${{ vars.GITEA_ALERT_EMAIL }}
+        run: |
+          test -n "$GITEA_ALERT_EMAIL"
+          STAGE=dev python3 ops/control.py dns-check
+          aws iam get-policy --policy-arn arn:aws:iam::047472448571:policy/gitea-dev-db-init-boundary --query Policy.PolicyName --output text
       - name: Select a scanned image or build once
         id: candidate
         env:
@@ -89,6 +97,13 @@ jobs:
       - uses: ./.github/actions/aws-release
         with:
           stage: prod
+      - name: Verify issued certificate before any deployment
+        env:
+          GITEA_PROD_DOMAIN: ${{ vars.GITEA_PROD_DOMAIN }}
+          GITEA_ALERT_EMAIL: ${{ vars.GITEA_ALERT_EMAIL }}
+        run: |
+          test -n "$GITEA_ALERT_EMAIL"
+          STAGE=prod python3 ops/control.py dns-check
       - name: Promote the verified dev AMI
         env:
           GITEA_AMI_ID: ${{ needs.dev.outputs.ami }}

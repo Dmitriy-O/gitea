@@ -1,7 +1,18 @@
 ---
-- name: Allocate temporary scanner workspace
+- name: Inspect filesystem capacity before scanning
+  ansible.builtin.command: df -hT /tmp /var/tmp /
+  register: filesystem_capacity
+  changed_when: false
+
+- name: Display filesystem capacity
+  ansible.builtin.debug:
+    var: filesystem_capacity.stdout_lines
+
+- name: Allocate disk-backed scanner workspace
   ansible.builtin.tempfile:
     state: directory
+    path: /var/tmp
+    prefix: gitea-trivy-
   register: scanner
 
 - name: Scan the provisioned filesystem before Packer takes a snapshot
@@ -20,12 +31,29 @@
         dest: "{{ scanner.path }}"
         include: [trivy]
 
+    - name: Remove compressed scanner archive
+      ansible.builtin.file:
+        path: "{{ scanner.path }}/trivy.tar.gz"
+        state: absent
+
     - name: Block fixed critical vulnerabilities
       ansible.builtin.command: >-
-        {{ scanner.path }}/trivy rootfs --cache-dir {{ scanner.path }}/cache
-        --skip-dirs {{ scanner.path }} --scanners vuln --severity CRITICAL
-        --ignore-unfixed --exit-code 1 --no-progress --parallel 1 /
+        {{ scanner.path }}/trivy rootfs
+        --cache-dir {{ scanner.path }}/cache
+        --skip-dirs {{ scanner.path }}
+        --scanners vuln
+        --severity CRITICAL
+        --ignore-unfixed
+        --exit-code 1
+        --no-progress
+        --parallel 1
+        /
+      environment:
+        TMPDIR: "{{ scanner.path }}"
+        TMP: "{{ scanner.path }}"
+        TEMP: "{{ scanner.path }}"
       changed_when: false
+
   always:
     - name: Remove scanner and vulnerability database
       ansible.builtin.file:

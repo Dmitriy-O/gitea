@@ -6,7 +6,10 @@ ami=$ROLLBACK_AMI
 [[ "$(aws sts get-caller-identity --query Arn --output text)" == arn:aws:sts::047472448571:assumed-role/gitea-apply-dev/* ]]
 if [[ -z "$ami" && "$BEFORE" =~ ^[0-9a-f]{40}$ && ! "$BEFORE" =~ ^0+$ ]] &&
    git diff --quiet "$BEFORE" "$GITHUB_SHA" -- packer ansible gitea/custom .tool-versions; then
-  ami=$(aws ssm get-parameter --name /gitea/dev/release/ami --query Parameter.Value --output text)
+  if ! ami=$(aws ssm get-parameter --name /gitea/dev/release/ami --query Parameter.Value --output text 2>"$RUNNER_TEMP/ami-read.err"); then
+    grep -q 'ParameterNotFound' "$RUNNER_TEMP/ami-read.err" || { echo "Cannot read deployed AMI" >&2; exit 1; }
+    ami=""
+  fi
 fi
 if [[ -z "$ami" ]]; then
   if ! command -v session-manager-plugin >/dev/null; then

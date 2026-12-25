@@ -9,5 +9,5 @@ locals {
     "us-east-1b",
   ]
 
-  nat_mode = "single"
+  nat_mode = get_env("GITEA_DEV_NAT_MODE", "single")
 }

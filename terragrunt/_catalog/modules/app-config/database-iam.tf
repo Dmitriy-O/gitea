@@ -1,5 +1,7 @@
 resource "aws_iam_role" "database" {
-  name = local.db_init_name
+  name                 = local.db_init_name
+  permissions_boundary = var.environment == "dev" ? "arn:aws:iam::047472448571:policy/gitea-dev-db-init-boundary" : null
+
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
