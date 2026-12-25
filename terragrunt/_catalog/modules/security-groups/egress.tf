@@ -20,6 +20,9 @@ resource "aws_vpc_security_group_egress_rule" "internal" {
   }
 }
 
+# Temporary exception: runtime requires HTTPS access to AWS APIs.
+# Replace unrestricted destinations with endpoints and controlled egress.
+#trivy:ignore:AWS-0104:exp:2027-01-15
 resource "aws_vpc_security_group_egress_rule" "app_https" {
   security_group_id = aws_security_group.this["app"].id
 

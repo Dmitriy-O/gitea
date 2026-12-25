@@ -1,0 +1,8 @@
+{
+  "environment": "dev",
+  "region": "us-east-1",
+  "ami_id": "ami-07223b843b93ea3d9",
+  "gitea_version": "28.4.0",
+  "previous_ami_id": null,
+  "status": "candidate"
+}

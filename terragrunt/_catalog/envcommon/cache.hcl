@@ -1,4 +1,11 @@
 locals {
+  ci_preview = (
+    get_env("GITEA_CI_PREVIEW", "false") == "true" &&
+    contains(
+      ["init", "validate", "plan", "show"],
+      get_terraform_command()
+    )
+  )
   env = read_terragrunt_config(
     find_in_parent_folders("env.hcl")
   ).locals
@@ -22,6 +29,15 @@ locals {
 
 terraform {
   source = "${get_repo_root()}/terragrunt/_catalog/modules//cache"
+  before_hook "reject_preview_apply" {
+    commands = ["apply"]
+
+    execute = [
+      "bash",
+      "-c",
+      "test \"$GITEA_CI_PREVIEW\" != true || { echo 'Preview cannot be applied'; exit 1; }"
+    ]
+  }
 }
 
 dependency "network" {
@@ -35,8 +51,10 @@ dependency "network" {
   }
 
   mock_outputs_allowed_terraform_commands = [
+    "init",
     "validate",
     "plan",
+    "show",
   ]
 }
 
@@ -48,15 +66,17 @@ dependency "security_groups" {
   }
 
   mock_outputs_allowed_terraform_commands = [
+    "init",
     "validate",
     "plan",
+    "show",
   ]
 }
 
 inputs = {
-  project_name = "gitea"
-  environment  = local.env.environment
-
+  project_name   = "gitea"
+  environment    = local.env.environment
+  ci_preview     = local.ci_preview
   engine_version = "8.2"
 
   subnet_ids        = dependency.network.outputs.database_subnet_ids

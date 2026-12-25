@@ -10,5 +10,6 @@ locals {
     GitSHA       = var.git_sha
     Owner        = "DmytroOvs"
     Purpose      = "GoldenAMI"
+    Bootstrap    = "ansible-v1"
   }
 }

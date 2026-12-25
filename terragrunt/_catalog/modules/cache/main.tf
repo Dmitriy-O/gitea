@@ -20,7 +20,12 @@ resource "aws_elasticache_replication_group" "this" {
   transit_encryption_enabled = true
   transit_encryption_mode    = "required"
 
-  auth_token_wo         = ephemeral.aws_secretsmanager_secret_version.auth.secret_string
+  auth_token_wo = (
+    var.ci_preview
+    ? ephemeral.random_password.auth.result
+    : ephemeral.aws_secretsmanager_secret_version.auth[0].secret_string
+  )
+
   auth_token_wo_version = var.auth_token_version
 
   auth_token_update_strategy = "SET"

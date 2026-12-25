@@ -68,3 +68,9 @@ Generated infrastructure variable files must not be committed.
 Do not destroy the builder infrastructure during an active AMI build.
 
 AMI registration and EBS snapshot lifecycle are managed separately.
+
+## Image provisioning
+
+The Packer build now uploads the Ansible directory and Gitea custom assets. Python 3.12 runs the pinned controller in a virtual environment. System packages use the native Amazon Linux dnf interpreter. See the [root setup guide](../../../../README.md).
+
+When manage_dev_boundary is enabled for a fresh account, Terraform provisions the builder ceiling from its SSM policy. The default uses the externally managed permissions_boundary_arn.

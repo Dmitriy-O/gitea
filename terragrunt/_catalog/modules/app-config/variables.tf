@@ -75,3 +75,18 @@ variable "secret_version" {
     error_message = "Secret version must be a positive integer."
   }
 }
+
+variable "master_secret_arn" {
+  description = "RDS-managed credentials available only to the initialization Lambda."
+  type        = string
+}
+
+variable "application_subnets" {
+  description = "Private subnets with access to PostgreSQL and Secrets Manager."
+  type        = list(string)
+}
+
+variable "application_sg" {
+  description = "Application security group permitted to reach RDS."
+  type        = string
+}

@@ -38,3 +38,9 @@ packer/infrastructure.pkrvars.json
 
 .venv/
 __pycache__/
+
+forward.zip
+database-init.zip
+
+# Local operational artifacts
+/.local/

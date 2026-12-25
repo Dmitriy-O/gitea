@@ -15,6 +15,9 @@ resource "aws_security_group" "builder" {
   }
 }
 
+# Temporary exception: Packer requires outbound HTTPS for package downloads.
+# Restrict destinations through controlled egress before production use.
+#trivy:ignore:AWS-0104:exp:2027-01-15
 resource "aws_vpc_security_group_egress_rule" "https" {
   security_group_id = aws_security_group.builder.id
 

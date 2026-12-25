@@ -10,6 +10,12 @@ resource "aws_iam_role_policy" "terraform_state" {
 
     Statement = [
       {
+        Sid      = "ReadACMCertificateOutputs"
+        Effect   = "Allow"
+        Action   = ["s3:GetObject"]
+        Resource = "${local.state_bucket_arn}/bootstrap/acm/terraform.tfstate"
+      },
+      {
         Sid    = "ListEnvironmentStateObjects"
         Effect = "Allow"
 
@@ -27,6 +33,7 @@ resource "aws_iam_role_policy" "terraform_state" {
                 "environments/${env}/*"
               ],
               [
+                "bootstrap/acm/*",
                 "env:/"
               ]
             )

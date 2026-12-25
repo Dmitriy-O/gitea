@@ -1,0 +1,48 @@
+---
+- name: Check Gitea version
+  ansible.builtin.command: /usr/local/bin/gitea --version
+  register: version
+  changed_when: false
+  failed_when: version.rc != 0 or version.stdout.split()[2] != gitea_version
+
+- name: Verify binaries, service and rendered artifact
+  ansible.builtin.command: "{{ item }}"
+  changed_when: false
+  loop:
+    - systemd-analyze verify /etc/systemd/system/gitea.service
+    - systemctl is-enabled amazon-ssm-agent
+    - git --version
+    - aws --version
+    - jq --version
+    - curl --version
+    - test -x /sbin/mount.efs
+    - openssl x509 -in /etc/gitea/rds.pem -noout
+    - runuser -u git -- grep -F {{ git_sha }} {{ work_path }}/custom/templates/custom/extra_links_footer.tmpl
+    - runuser -u git -- grep -F {{ gitea_version }} {{ work_path }}/custom/templates/custom/extra_links_footer.tmpl
+    - /opt/gitea-ansible/bin/ansible-playbook --syntax-check /opt/gitea-runtime/site.yml
+
+- name: Check executable and identity
+  ansible.builtin.stat:
+    path: /usr/local/bin/gitea
+    checksum_algorithm: sha256
+  register: binary
+  failed_when: binary.stat.checksum != gitea_sha256 or binary.stat.uid != 0 or binary.stat.mode != '0755'
+
+- name: Require an existing unmounted repository directory
+  ansible.builtin.command: "mountpoint -q {{ work_path }}/repositories"
+  register: repository_mount
+  changed_when: false
+  failed_when: repository_mount.rc != 32
+
+- name: Verify image isolation
+  ansible.builtin.command: "{{ item }}"
+  changed_when: false
+  register: isolation
+  failed_when: isolation.rc not in [1, 3]
+  loop:
+    - systemctl is-active --quiet gitea
+    - systemctl is-enabled --quiet gitea
+    - test -e /etc/gitea/app.ini
+    - test -e /root/.aws/credentials
+    - test -e /home/git/.aws/credentials
+    - test -e /home/ec2-user/.aws/credentials

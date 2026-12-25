@@ -1,0 +1,252 @@
+name: DEV Network Plan Verification
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/network-plan.yml"
+      - "terragrunt/_catalog/modules/network/**"
+      - "terragrunt/_catalog/envcommon/network.hcl"
+      - "terragrunt/environments/dev/network/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gitea-network-plan-dev
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-east-1
+  AWS_DEFAULT_REGION: us-east-1
+  AWS_PAGER: ""
+  AWS_EC2_METADATA_DISABLED: "true"
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  TG_NON_INTERACTIVE: "true"
+
+jobs:
+  network-security:
+    name: Validate network configuration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Install tools
+        uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db
+        with:
+          version: "2026.3.6"
+          install_args: terraform trivy
+
+      - name: Validate network module
+        run: |
+          terraform -chdir=terragrunt/_catalog/modules/network init \
+            -backend=false \
+            -input=false
+
+          terraform -chdir=terragrunt/_catalog/modules/network validate
+
+      - name: Scan network security
+        run: |
+          trivy config \
+            --severity HIGH,CRITICAL \
+            --exit-code 1 \
+            terragrunt/_catalog/modules/network
+
+  network-plan:
+    name: AWS OIDC Network Plan
+
+    needs: network-security
+
+    if: >-
+      github.repository == 'Dmitriy-O/gitea' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.number == 1 &&
+      github.event.pull_request.head.ref == 'feat/part3-ci-validation' &&
+      github.actor == 'Dmitriy-O' &&
+      vars.ENABLE_NETWORK_PLAN == 'true'
+
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    environment: plan
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout reviewed commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Install Terraform and Terragrunt
+        uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db
+        with:
+          version: "2026.3.6"
+          install_args: terraform terragrunt
+
+      - name: Configure AWS OIDC
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          role-to-assume: arn:aws:iam::047472448571:role/gitea-plan
+          aws-region: us-east-1
+          allowed-account-ids: "047472448571"
+          role-session-name: gitea-network-plan-${{ github.run_id }}
+          role-duration-seconds: 900
+          inline-session-policy: >-
+            {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "ec2:Describe*",
+                  "Resource": "*",
+                  "Condition": {
+                    "StringEquals": {
+                      "aws:RequestedRegion": "us-east-1"
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "s3:ListBucket",
+                  "Resource": "arn:aws:s3:::gitea-047472448571-tfstate-us-east-1",
+                  "Condition": {
+                    "StringLike": {
+                      "s3:prefix": [
+                        "environments/dev/network/*",
+                        "env:/"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "s3:GetObject",
+                  "Resource": "arn:aws:s3:::gitea-047472448571-tfstate-us-east-1/environments/dev/network/terraform.tfstate"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "s3:GetObject",
+                    "s3:PutObject",
+                    "s3:DeleteObject"
+                  ],
+                  "Resource": "arn:aws:s3:::gitea-047472448571-tfstate-us-east-1/environments/dev/network/terraform.tfstate.tflock"
+                }
+              ]
+            }
+
+      - name: Verify AWS role
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          ARN=$(aws sts get-caller-identity \
+            --query Arn \
+            --output text)
+
+          echo "AWS role: $ARN"
+
+          [[ "$ARN" == arn:aws:sts::047472448571:assumed-role/gitea-plan/* ]]
+
+      - name: Initialize network backend
+        working-directory: terragrunt/environments/dev/network
+        run: |
+          terragrunt run -- init \
+            -input=false \
+            -no-color
+
+      - name: Generate network plan
+        working-directory: terragrunt/environments/dev/network
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+
+          PLAN="$RUNNER_TEMP/network.tfplan"
+          LOG="$RUNNER_TEMP/network-plan.log"
+
+          set +e
+
+          terragrunt run -- plan \
+            -input=false \
+            -no-color \
+            -lock-timeout=120s \
+            -detailed-exitcode \
+            -out="$PLAN" > "$LOG" 2>&1
+
+          RESULT=$?
+
+          set -e
+
+          case "$RESULT" in
+            0|2)
+              echo "Terraform plan completed."
+              ;;
+            *)
+              grep -Eo \
+                'AccessDenied|UnauthorizedOperation|ExpiredToken|NoSuchKey|InvalidClientTokenId' \
+                "$LOG" | sort -u || true
+
+              echo "::error::Network plan failed"
+              exit 1
+              ;;
+          esac
+
+          test -s "$PLAN"
+
+          terragrunt run -- show -json "$PLAN" |
+            jq -e '
+              if (.format_version | type) != "string"
+              then error("Invalid Terraform plan")
+              else {
+                add: [
+                  .resource_changes[]? |
+                  select(.mode == "managed") |
+                  select(.change.actions | index("create"))
+                ] | length,
+                change: [
+                  .resource_changes[]? |
+                  select(.mode == "managed") |
+                  select(.change.actions | index("update"))
+                ] | length,
+                destroy: [
+                  .resource_changes[]? |
+                  select(.mode == "managed") |
+                  select(.change.actions | index("delete"))
+                ] | length
+              } end
+            ' > "$RUNNER_TEMP/counts.json"
+
+          ADD=$(jq -r '.add' "$RUNNER_TEMP/counts.json")
+          CHANGE=$(jq -r '.change' "$RUNNER_TEMP/counts.json")
+          DESTROY=$(jq -r '.destroy' "$RUNNER_TEMP/counts.json")
+
+          {
+            echo "## DEV Network Plan"
+            echo ""
+            echo "| Add | Change | Destroy |"
+            echo "|---:|---:|---:|"
+            echo "| $ADD | $CHANGE | $DESTROY |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          echo "Plan: $ADD add, $CHANGE change, $DESTROY destroy"
+
+      - name: Cleanup temporary files
+        if: always()
+        run: |
+          rm -f \
+            "$RUNNER_TEMP/network.tfplan" \
+            "$RUNNER_TEMP/network-plan.log" \
+            "$RUNNER_TEMP/counts.json"

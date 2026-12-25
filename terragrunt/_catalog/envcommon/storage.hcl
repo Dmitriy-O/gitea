@@ -24,8 +24,10 @@ dependency "network" {
   }
 
   mock_outputs_allowed_terraform_commands = [
+    "init",
     "validate",
     "plan",
+    "show",
   ]
 }
 
@@ -37,8 +39,10 @@ dependency "security_groups" {
   }
 
   mock_outputs_allowed_terraform_commands = [
+    "init",
     "validate",
     "plan",
+    "show",
   ]
 }
 
@@ -56,5 +60,5 @@ inputs = {
   git_uid = 1001
   git_gid = 1001
 
-  force_destroy = false
+  force_destroy = local.env.environment == "dev" && get_env("GITEA_DISPOSABLE_DEV", "no") == "yes"
 }

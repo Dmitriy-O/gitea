@@ -151,3 +151,7 @@ to provision application infrastructure.
 
 Additional service permissions are introduced alongside
 their respective infrastructure components.
+
+## Release permissions
+
+The deployment_policy_arns input optionally attaches approved account policies to the matching apply roles. Review the [release controls](../../../../docs/release.md). ACM state read access is limited to the certificate unit. The plan role can read service metadata but cannot read application secret values.

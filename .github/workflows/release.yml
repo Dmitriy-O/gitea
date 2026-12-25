@@ -1,0 +1,116 @@
+name: Release Gitea
+on:
+  push:
+    branches: [main]
+    paths:
+      - "terragrunt/**"
+      - "packer/**"
+      - "ansible/**"
+      - "gitea/custom/**"
+      - ".tool-versions"
+      - ".github/ci/**"
+      - ".github/actions/aws-release/**"
+      - ".github/workflows/release*.yml"
+      - "!**/*.md"
+  workflow_dispatch:
+    inputs:
+      ami:
+        description: "Previously scanned AMI for rollback. Leave blank for a new build."
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+# Keep one candidate through both stages, including the approval window.
+concurrency:
+  group: gitea-release
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    if: github.repository == 'Dmitriy-O/gitea' && github.ref == 'refs/heads/main' && vars.ENABLE_RELEASES == 'true'
+    uses: ./.github/workflows/application.yml
+  static:
+    needs: checks
+    uses: ./.github/workflows/check-validation.yml
+  security:
+    needs: checks
+    uses: ./.github/workflows/check-security.yml
+  dev:
+    needs: [static, security]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    concurrency: gitea-deployment-dev
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      ami: ${{ steps.candidate.outputs.ami }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/aws-release
+        with:
+          stage: dev
+      - name: Verify issued certificate before any deployment
+        env:
+          GITEA_DEV_DOMAIN: ${{ vars.GITEA_DEV_DOMAIN }}
+          GITEA_ALERT_EMAIL: ${{ vars.GITEA_ALERT_EMAIL }}
+        run: |
+          test -n "$GITEA_ALERT_EMAIL"
+          STAGE=dev python3 ops/control.py dns-check
+          aws iam get-policy --policy-arn arn:aws:iam::047472448571:policy/gitea-dev-db-init-boundary --query Policy.PolicyName --output text
+      - name: Select a scanned image or build once
+        id: candidate
+        env:
+          ROLLBACK_AMI: ${{ inputs.ami }}
+          BEFORE: ${{ github.event.before }}
+        run: bash .github/ci/image.sh
+      - name: Renew credentials after image creation
+        uses: ./.github/actions/aws-release
+        with:
+          stage: dev
+      - name: Refresh dev and verify the fleet
+        env:
+          GITEA_AMI_ID: ${{ steps.candidate.outputs.ami }}
+          GITEA_DEV_DOMAIN: ${{ vars.GITEA_DEV_DOMAIN }}
+          GITEA_ALERT_EMAIL: ${{ vars.GITEA_ALERT_EMAIL }}
+        run: python3 .github/ci/deploy.py dev
+
+  prod:
+    needs: dev
+    if: vars.ENABLE_PROD_PROMOTION == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: prod
+    concurrency: gitea-deployment-prod
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/aws-release
+        with:
+          stage: prod
+      - name: Verify issued certificate before any deployment
+        env:
+          GITEA_PROD_DOMAIN: ${{ vars.GITEA_PROD_DOMAIN }}
+          GITEA_ALERT_EMAIL: ${{ vars.GITEA_ALERT_EMAIL }}
+        run: |
+          test -n "$GITEA_ALERT_EMAIL"
+          STAGE=prod python3 ops/control.py dns-check
+      - name: Promote the verified dev AMI
+        env:
+          GITEA_AMI_ID: ${{ needs.dev.outputs.ami }}
+          GITEA_PROD_DOMAIN: ${{ vars.GITEA_PROD_DOMAIN }}
+          GITEA_ALERT_EMAIL: ${{ vars.GITEA_ALERT_EMAIL }}
+          GITEA_APPROVED_PROD: "yes"
+        run: python3 .github/ci/deploy.py prod
+      - name: Report retirement candidates without deleting anything
+        if: vars.ENABLE_AMI_CLEANUP == 'true'
+        run: python3 .github/ci/retention.py

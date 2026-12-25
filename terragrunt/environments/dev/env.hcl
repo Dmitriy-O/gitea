@@ -1,5 +1,6 @@
 locals {
-  environment = "dev"
+  manage_dev_boundaries = false
+  environment           = "dev"
 
   vpc_cidr = "10.100.0.0/16"
 
@@ -8,5 +9,5 @@ locals {
     "us-east-1b",
   ]
 
-  nat_mode = "disabled"
+  nat_mode = get_env("GITEA_DEV_NAT_MODE", "single")
 }

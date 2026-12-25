@@ -1,0 +1,44 @@
+---
+- name: Check for an existing mount
+  ansible.builtin.command: "mountpoint -q {{ repo }}"
+  changed_when: false
+  register: mounted
+  failed_when: mounted.rc not in [0, 32]
+
+- name: Read mount table
+  ansible.builtin.slurp:
+    src: /etc/fstab
+  register: table
+
+- name: Configure EFS only on an empty or matching mount
+  vars:
+    entry: "{{ app.efs_file_system_id }}:/ {{ repo }} efs _netdev,tls,iam,accesspoint={{ app.efs_access_point_id }} 0 0"
+    existing: "{{ (table.content | b64decode).splitlines() | select('match', '^[^#]+\\s+' ~ repo ~ '\\s+') | list }}"
+  block:
+    - name: Reject conflicting mounts
+      ansible.builtin.assert:
+        that: existing == [entry] or (not existing and mounted.rc != 0)
+
+    - name: Persist the access point
+      ansible.builtin.lineinfile:
+        path: /etc/fstab
+        line: "{{ entry }}"
+      register: fstab
+
+    - name: Reload mount units
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+      when: fstab.changed
+
+- name: Wait for EFS mount targets
+  ansible.builtin.command: "mount {{ repo }}"
+  when: mounted.rc != 0
+  retries: 5
+  delay: 10
+
+- name: Verify repository storage
+  ansible.builtin.command: "{{ item }}"
+  loop:
+    - mountpoint -q {{ repo }}
+    - runuser -u git -- test -w {{ repo }}
+  changed_when: false
