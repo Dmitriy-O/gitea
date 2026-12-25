@@ -41,3 +41,6 @@ __pycache__/
 
 forward.zip
 database-init.zip
+
+# Local operational artifacts
+/.local/

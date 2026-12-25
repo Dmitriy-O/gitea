@@ -64,6 +64,22 @@
       "Effect": "Allow",
       "Action": "ssm:StartSession",
       "Resource": "arn:aws:ssm:us-east-1::document/AWS-StartInteractiveCommand"
+    },
+    {
+      "Sid": "SimulateDevOperator",
+      "Effect": "Allow",
+      "Action": "iam:SimulatePrincipalPolicy",
+      "Resource": "arn:aws:iam::047472448571:user/terraform_lab_user"
+    },
+    {
+      "Sid": "InspectDevOperatorPolicy",
+      "Effect": "Allow",
+      "Action": [
+        "iam:GetGroupPolicy",
+        "iam:ListGroupPolicies",
+        "iam:ListAttachedGroupPolicies"
+      ],
+      "Resource": "arn:aws:iam::047472448571:group/GiteaDevOperators"
     }
   ]
 }
