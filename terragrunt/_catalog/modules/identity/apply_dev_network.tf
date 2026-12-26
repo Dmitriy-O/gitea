@@ -14,6 +14,7 @@ resource "aws_iam_role_policy" "apply_dev_network" {
         Action = [
           "ec2:DescribeAccountAttributes",
           "ec2:DescribeAddresses",
+          "ec2:DescribeAddressesAttribute",
           "ec2:DescribeAvailabilityZones",
           "ec2:DescribeDhcpOptions",
           "ec2:DescribeInternetGateways",

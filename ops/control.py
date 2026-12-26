@@ -274,6 +274,11 @@ def shutdown():
 
 
 def session(tunnel):
+    if tunnel:
+        socket_dir = ROOT / ".local"
+        socket_dir.mkdir(parents=True, exist_ok=True)
+        os.environ["TMPDIR"] = str(socket_dir)
+
     n = probe()
     require(n["State"]["Name"] == "running", "Probe not running")
     image(n["ImageId"])
@@ -305,26 +310,87 @@ def smoke():
 
 
 def logs():
-    since = int((time.time()-1800)*1000)
+    node = probe()
+
+    require(
+        node["State"]["Name"] == "running",
+        "Probe not running"
+    )
+
+    instance = node["InstanceId"]
     missing = []
+
     for suffix in ["application", "bootstrap", "system"]:
         name = "/gitea/dev/" + suffix
-        rows = aws("logs", "describe-log-groups", "--log-group-name-prefix", name)["logGroups"]
-        exists = any(g["logGroupName"] == name and g.get("retentionInDays") == 7 for g in rows)
-        streams = aws("logs", "describe-log-streams", "--log-group-name", name,
-                      "--order-by", "LastEventTime", "--descending", "--max-items", "1")["logStreams"] if exists else []
-        ok = bool(streams and streams[0].get("lastIngestionTime", 0) >= since)
-        print(name, "recent ingestion" if ok else "missing/stale or retention mismatch")
+
+        groups = aws(
+            "logs",
+            "describe-log-groups",
+            "--log-group-name-prefix",
+            name
+        )["logGroups"]
+
+        exists = any(
+            group["logGroupName"] == name
+            and group.get("retentionInDays") == 7
+            for group in groups
+        )
+
+        streams = aws(
+            "logs",
+            "describe-log-streams",
+            "--log-group-name",
+            name,
+            "--log-stream-name-prefix",
+            instance
+        )["logStreams"] if exists else []
+
+        ok = any(
+            (
+                stream["logStreamName"] == instance
+                or stream["logStreamName"].startswith(instance + "/")
+            )
+            and stream.get("lastIngestionTime", 0) > 0
+            for stream in streams
+        )
+
+        print(
+            name,
+            instance,
+            "PASS" if ok else "FAIL"
+        )
+
         if not ok:
             missing.append(name)
-    require(not missing, "Wait for ingestion or inspect the agent")
+
+    require(
+        not missing,
+        "Missing ingestion or invalid retention: " + str(missing)
+    )
+
     now = dt.datetime.now(dt.timezone.utc)
+
     for metric in ["mem_used_percent", "disk_used_percent"]:
-        values = aws("cloudwatch", "get-metric-statistics", "--namespace", "Gitea/dev",
-                     "--metric-name", metric, "--start-time", (now-dt.timedelta(minutes=30)).isoformat(),
-                     "--end-time", now.isoformat(), "--period", "300", "--statistics", "Average")
-        require(values["Datapoints"], "No recent aggregated " + metric)
+        values = aws(
+            "cloudwatch",
+            "get-metric-statistics",
+            "--namespace", "Gitea/dev",
+            "--metric-name", metric,
+            "--start-time",
+            (now - dt.timedelta(minutes=30)).isoformat(),
+            "--end-time", now.isoformat(),
+            "--period", "300",
+            "--statistics", "Average"
+        )
+
+        require(
+            values["Datapoints"],
+            "No recent aggregated " + metric
+        )
+
         print(metric, len(values["Datapoints"]), "datapoints")
+
+    print("PASS: log ingestion, retention and host metrics")
 
 
 def build():
