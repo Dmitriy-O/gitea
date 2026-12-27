@@ -11,6 +11,9 @@ resource "aws_cloudwatch_log_group" "flow" {
 resource "aws_iam_role" "flow" {
   for_each = local.production
   name     = "${local.name_prefix}-flow-logs"
+
+  permissions_boundary = "arn:aws:iam::047472448571:policy/gitea-prod-flow-boundary"
+
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
