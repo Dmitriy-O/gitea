@@ -29,6 +29,8 @@ resource "aws_secretsmanager_secret_version" "auth" {
 }
 
 ephemeral "aws_secretsmanager_secret_version" "auth" {
+  count = var.ci_preview ? 0 : 1
+
   secret_id = aws_secretsmanager_secret_version.auth.secret_id
 
   depends_on = [

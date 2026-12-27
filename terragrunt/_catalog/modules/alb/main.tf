@@ -1,3 +1,7 @@
+# Internet-facing ALB is the designated public entry point.
+# Application instances remain in private subnets.
+# HTTPS termination is required for public application traffic.
+#trivy:ignore:AWS-0053:exp:2027-01-31
 resource "aws_lb" "this" {
   name               = local.alb_name
   internal           = false
@@ -13,6 +17,12 @@ resource "aws_lb" "this" {
 
   enable_http2 = true
 
+  access_logs {
+    bucket  = aws_s3_bucket.logs.id
+    enabled = true
+  }
+  depends_on = [aws_s3_bucket_policy.logs, aws_s3_bucket_server_side_encryption_configuration.logs]
+
   drop_invalid_header_fields = true
 
   idle_timeout = var.idle_timeout
@@ -25,6 +35,15 @@ resource "aws_lb" "this" {
       )
 
       error_message = "Production ALB requires deletion protection."
+    }
+
+    precondition {
+      condition = (
+        var.environment != "prod" ||
+        local.https_enabled
+      )
+
+      error_message = "Production ALB requires an ACM certificate."
     }
   }
 

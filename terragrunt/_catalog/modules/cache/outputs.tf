@@ -37,3 +37,8 @@ output "auth_secret_arn" {
   description = "Secrets Manager ARN containing the Valkey authentication token."
   value       = aws_secretsmanager_secret.auth.arn
 }
+
+output "cache_cluster_ids" {
+  description = "Individual Valkey member cluster identifiers for monitoring."
+  value       = sort(tolist(aws_elasticache_replication_group.this.member_clusters))
+}

@@ -32,3 +32,8 @@ output "ami_id" {
   description = "Configured application Golden AMI."
   value       = var.ami_id
 }
+
+output "max_size" {
+  description = "Configured upper bound for the capacity alarm."
+  value       = aws_autoscaling_group.this.max_size
+}

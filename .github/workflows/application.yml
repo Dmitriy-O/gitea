@@ -1,0 +1,149 @@
+name: Application CI
+
+on:
+  pull_request:
+    branches:
+      - main
+
+    paths:
+      - "packer/**"
+      - "ansible/**"
+      - "tests/**"
+      - ".github/actions/aws-release/**"
+      - "terragrunt/_catalog/modules/alb/forward.py"
+      - ".github/ci/**"
+      - ".github/workflows/release*.yml"
+      - "gitea/custom/**"
+      - ".tool-versions"
+      - ".github/workflows/application.yml"
+
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: application-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  AWS_EC2_METADATA_DISABLED: "true"
+  AWS_REGION: us-east-1
+
+jobs:
+  packer-validation:
+    name: Packer validation
+
+    runs-on: ubuntu-24.04
+
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+
+      - name: Install Packer
+        uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db
+        with:
+          version: "2026.3.6"
+          install_args: packer
+
+      - name: Packer version
+        run: packer version
+
+      - name: Check Packer formatting
+        run: packer fmt -recursive -check packer
+
+      - name: Initialize Packer plugins
+        working-directory: packer
+        run: packer init .
+
+      - name: Validate Packer template
+        working-directory: packer
+        run: |
+          packer validate \
+            -var-file=variables/default.pkrvars.hcl \
+            -var="git_sha=$GITHUB_SHA" \
+            -var="builder_subnet_id=subnet-00000000000000000" \
+            -var="builder_security_group_id=sg-00000000000000000" \
+            -var="builder_instance_profile=validation-only" \
+            .
+
+  ansible:
+    name: Validate image and runtime playbooks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m venv .venv
+          export PATH="$PWD/.venv/bin:$PATH"
+          .venv/bin/pip install -r ansible/requirements.txt
+          .venv/bin/ansible-playbook -i localhost, --syntax-check ansible/image.yml
+          .venv/bin/ansible-playbook -i localhost, --syntax-check ansible/runtime/site.yml
+          .venv/bin/ansible-playbook -i localhost, --syntax-check ansible/smoke.yml
+          .venv/bin/python -m unittest discover -s tests
+
+  customization:
+    name: Gitea customization
+
+    runs-on: ubuntu-24.04
+
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+
+      - name: Verify Gitea footer template
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          TEMPLATE="gitea/custom/templates/custom/extra_links_footer.tmpl"
+
+          test -s "$TEMPLATE"
+
+          grep -Fq 'gitea_version' "$TEMPLATE"
+          grep -Fq 'git_sha' "$TEMPLATE"
+
+          echo "Gitea customization template verified."
+
+  application-checks:
+    name: Application checks
+
+    runs-on: ubuntu-24.04
+
+    needs:
+      - packer-validation
+      - ansible
+      - customization
+
+    if: always()
+
+    permissions: {}
+
+    steps:
+      - name: Verify application checks
+        env:
+          PACKER: ${{ needs.packer-validation.result }}
+          ANSIBLE: ${{ needs.ansible.result }}
+          CUSTOM: ${{ needs.customization.result }}
+
+        run: |
+          echo "Packer: $PACKER"
+          echo "Ansible: $ANSIBLE"
+          echo "Customization: $CUSTOM"
+
+          test "$PACKER" = success
+          test "$ANSIBLE" = success
+          test "$CUSTOM" = success
+
+          echo "All application checks passed."

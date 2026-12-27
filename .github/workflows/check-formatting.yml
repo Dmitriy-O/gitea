@@ -1,0 +1,59 @@
+name: Infrastructure formatting
+on:
+  workflow_call:
+permissions:
+  contents: read
+env:
+  AWS_EC2_METADATA_DISABLED: "true"
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+jobs:
+  formatting:
+    name: Terraform and Terragrunt formatting
+
+    runs-on: ubuntu-24.04
+
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+
+      - name: Install Actionlint
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Validate GitHub Actions workflows
+        shell: bash
+        run: |
+          actionlint .github/workflows/*.yml
+
+      - name: Install Terraform and Terragrunt
+        uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db
+        with:
+          version: "2026.3.6"
+          install_args: terraform terragrunt
+
+      - name: Show tool versions
+        run: |
+          terraform version
+          terragrunt --version
+
+      - name: Check Terraform formatting
+        run: |
+          terraform fmt \
+            -recursive \
+            -check \
+            -diff \
+            terragrunt/_catalog/modules
+
+      - name: Check Terragrunt formatting
+        run: terragrunt hcl fmt --check

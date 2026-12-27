@@ -37,11 +37,18 @@ output "application_secret_arns" {
 
   value = [
     aws_secretsmanager_secret.database.arn,
-    aws_secretsmanager_secret.application.arn
+    aws_secretsmanager_secret.application.arn,
+    aws_secretsmanager_secret.metrics.arn
   ]
 
   depends_on = [
     aws_secretsmanager_secret_version.database,
     aws_secretsmanager_secret_version.application
   ]
+}
+
+output "metrics_secret_arn" {
+  description = "Secret ARN for authenticated metrics."
+  value       = aws_secretsmanager_secret.metrics.arn
+  depends_on  = [aws_secretsmanager_secret_version.metrics]
 }

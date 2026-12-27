@@ -1,0 +1,3 @@
+# Existing DEV account: administrator bootstrap
+
+Only a trusted administrator should run make access-plan and make access-apply, from reviewed code with trusted credentials. Never execute an unreviewed PR under administrative credentials. Review group membership, existing inline policy size and both secrets first. Anyone able to change the initializer can effectively use its database credentials. Do not grant the operator permission to change the boundary. This unit is separate from application deployments; it requires existing database and application secret outputs. It does not authorize production. Review the generated lock file before committing it.

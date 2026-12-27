@@ -1,0 +1,93 @@
+name: Infrastructure validation
+on:
+  workflow_call:
+permissions:
+  contents: read
+env:
+  AWS_EC2_METADATA_DISABLED: "true"
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+jobs:
+  validation:
+    name: Terraform validation and TFLint
+
+    runs-on: ubuntu-24.04
+
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+
+      - name: Install Terraform and TFLint
+        uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db
+        with:
+          version: "2026.3.6"
+          install_args: terraform tflint
+
+      - name: Show tool versions
+        run: |
+          terraform version
+          tflint --version
+
+      - name: Initialize TFLint
+        run: tflint --init
+
+      - name: Validate reusable Terraform modules
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          export TF_PLUGIN_CACHE_DIR="$RUNNER_TEMP/terraform-cache"
+          mkdir -p "$TF_PLUGIN_CACHE_DIR"
+
+          for module in terragrunt/_catalog/modules/*; do
+            [[ -d "$module" ]] || continue
+
+            echo "::group::Validate $module"
+
+            terraform -chdir="$module" init \
+              -backend=false \
+              -input=false \
+              -no-color
+
+            terraform -chdir="$module" validate \
+              -no-color
+
+            echo "::endgroup::"
+          done
+
+      - name: Run Terraform architecture tests
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          for module in terragrunt/_catalog/modules/*; do
+            [[ -d "$module/tests" ]] || continue
+
+            echo "::group::Terraform tests - $module"
+
+            terraform -chdir="$module" test \
+              -no-color
+
+            echo "::endgroup::"
+          done
+
+      - name: Run TFLint
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          for module in terragrunt/_catalog/modules/*; do
+            [[ -d "$module" ]] || continue
+
+            echo "::group::TFLint $module"
+
+            tflint \
+              --chdir="$module" \
+              --config="$GITHUB_WORKSPACE/.tflint.hcl"
+
+            echo "::endgroup::"
+          done

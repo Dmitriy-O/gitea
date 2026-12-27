@@ -1,0 +1,38 @@
+---
+- name: Build a reusable Gitea image
+  hosts: localhost
+  connection: local
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    work_path: /var/lib/gitea
+  tasks:
+    - name: Require Amazon Linux 2023 x86_64 and matching EFS identity
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.distribution == 'Amazon'
+          - ansible_facts.distribution_major_version == '2023'
+          - ansible_facts.architecture == 'x86_64'
+          - git_uid | int == 1001 and git_gid | int == 1001
+
+    - name: Install system packages using the native dnf bindings
+      ansible.builtin.dnf:
+        name:
+          - git
+          - jq
+          - ca-certificates
+          - tar
+          - gzip
+          - unzip
+          - shadow-utils
+          - amazon-efs-utils
+          - amazon-cloudwatch-agent
+          - amazon-ssm-agent
+          - rsyslog
+        state: present
+      vars:
+        ansible_python_interpreter: /usr/bin/python3
+
+    - ansible.builtin.import_tasks: image/application.yml
+    - ansible.builtin.import_tasks: image/verify.yml
+    - ansible.builtin.import_tasks: image/scan.yml
+    - ansible.builtin.import_tasks: image/cleanup.yml

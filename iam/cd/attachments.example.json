@@ -1,0 +1,8 @@
+{
+  "dev": [
+    "arn:aws:iam::047472448571:policy/gitea-dev-fleet-release"
+  ],
+  "prod": [
+    "arn:aws:iam::047472448571:policy/gitea-prod-fleet-read"
+  ]
+}

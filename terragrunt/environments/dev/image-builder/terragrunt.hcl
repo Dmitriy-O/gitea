@@ -31,14 +31,17 @@ dependency "network" {
   }
 
   mock_outputs_allowed_terraform_commands = [
+    "init",
+    "show",
     "validate",
     "plan",
   ]
 }
 
 inputs = {
-  project_name = "gitea"
-  environment  = local.env.environment
+  manage_dev_boundary = local.env.environment == "dev" && local.env.manage_dev_boundaries
+  project_name        = "gitea"
+  environment         = local.env.environment
 
   vpc_id            = dependency.network.outputs.vpc_id
   public_subnet_ids = dependency.network.outputs.public_subnet_ids

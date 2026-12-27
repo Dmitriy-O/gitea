@@ -43,7 +43,7 @@ resource "aws_launch_template" "this" {
   }
 
   monitoring {
-    enabled = false
+    enabled = true
   }
 
   user_data = base64encode(var.user_data)

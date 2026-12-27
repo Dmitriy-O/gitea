@@ -108,7 +108,7 @@ variable "user_data" {
   type        = string
 
   validation {
-    condition     = startswith(trimspace(var.user_data), "#!")
-    error_message = "Runtime bootstrap must contain a valid shebang."
+    condition     = startswith(trimspace(var.user_data), "#!") && length(base64encode(var.user_data)) <= 21844
+    error_message = "Runtime bootstrap must fit the EC2 16 KiB limit and contain a valid shebang."
   }
 }

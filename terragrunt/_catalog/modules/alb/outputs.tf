@@ -35,5 +35,5 @@ output "https_listener_arn" {
 
 output "http_listener_arn" {
   description = "HTTP redirect listener ARN."
-  value       = aws_lb_listener.http.arn
+  value       = try(aws_lb_listener.http[0].arn, null)
 }

@@ -209,6 +209,15 @@
       "Effect": "Allow",
       "Action": "elasticache:CreateReplicationGroup",
       "Resource": "arn:aws:elasticache:us-east-1:047472448571:parametergroup:*"
+    },
+    {
+      "Sid": "ManageDevDatabasePowerState",
+      "Effect": "Allow",
+      "Action": [
+        "rds:StartDBInstance",
+        "rds:StopDBInstance"
+      ],
+      "Resource": "arn:aws:rds:us-east-1:047472448571:db:gitea-dev-postgres"
     }
   ]
 }

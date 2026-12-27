@@ -19,7 +19,7 @@ resource "aws_iam_role" "this" {
   assume_role_policy = data.aws_iam_policy_document.trust.json
 
   permissions_boundary = var.environment == "dev" ? (
-    "arn:${local.partition}:iam::${local.account_id}:policy/GiteaDevRuntimeBoundary"
+    var.manage_dev_boundary ? aws_iam_policy.boundary[0].arn : "arn:${local.partition}:iam::${local.account_id}:policy/GiteaDevRuntimeBoundary"
   ) : null
 
   tags = {

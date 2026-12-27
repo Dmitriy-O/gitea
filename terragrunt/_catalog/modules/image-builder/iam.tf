@@ -17,7 +17,7 @@ resource "aws_iam_role" "builder" {
   description = "Minimal runtime role for temporary Packer EC2 builders."
 
   assume_role_policy   = data.aws_iam_policy_document.trust.json
-  permissions_boundary = var.permissions_boundary_arn
+  permissions_boundary = var.manage_dev_boundary ? aws_iam_policy.boundary[0].arn : var.permissions_boundary_arn
 
   tags = {
     Name    = local.builder_name

@@ -1,0 +1,123 @@
+name: Infrastructure security
+on:
+  workflow_call:
+    outputs:
+      high:
+        value: ${{ jobs.security.outputs.high }}
+      critical:
+        value: ${{ jobs.security.outputs.critical }}
+permissions:
+  contents: read
+env:
+  AWS_EC2_METADATA_DISABLED: "true"
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+jobs:
+  security:
+    name: Trivy infrastructure security
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    permissions:
+      contents: read
+
+    outputs:
+      high: ${{ steps.report.outputs.high }}
+      critical: ${{ steps.report.outputs.critical }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+
+      - name: Install Trivy
+        uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db
+        with:
+          version: "2026.3.6"
+          install_args: trivy
+
+      - name: Show Trivy version
+        run: trivy --version
+
+      - name: Scan Terraform configuration
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          trivy config \
+            --severity HIGH,CRITICAL \
+            --format json \
+            --output "$RUNNER_TEMP/trivy.json" \
+            --exit-code 0 \
+            terragrunt/_catalog/modules
+
+      - name: Generate security report
+        id: report
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          REPORT="$RUNNER_TEMP/trivy.json"
+
+          jq -e '.Results | type == "array"' "$REPORT" > /dev/null
+
+          HIGH=$(jq '
+            [
+              .Results[] |
+              .Misconfigurations[]? |
+              select(.Severity == "HIGH" and .Status == "FAIL")
+            ] | length
+          ' "$REPORT")
+
+          CRITICAL=$(jq '
+            [
+              .Results[] |
+              .Misconfigurations[]? |
+              select(.Severity == "CRITICAL" and .Status == "FAIL")
+            ] | length
+          ' "$REPORT")
+
+          echo "high=$HIGH" >> "$GITHUB_OUTPUT"
+          echo "critical=$CRITICAL" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "## Infrastructure Security Report"
+            echo ""
+            echo "| Severity | Findings |"
+            echo "|---|---:|"
+            echo "| CRITICAL | $CRITICAL |"
+            echo "| HIGH | $HIGH |"
+            echo ""
+            echo "### Findings"
+            echo ""
+            echo "| Rule | Severity | File |"
+            echo "|---|---|---|"
+
+            jq -r '
+              .Results[] |
+              .Target as $file |
+              .Misconfigurations[]? |
+              select(.Status == "FAIL") |
+              "| \(.ID) | \(.Severity) | \($file | gsub("[^a-zA-Z0-9_./-]"; "_")) |"
+            ' "$REPORT"
+
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Enforce security policy
+        shell: bash
+        env:
+          HIGH: ${{ steps.report.outputs.high }}
+          CRITICAL: ${{ steps.report.outputs.critical }}
+        run: |
+          set -Eeuo pipefail
+
+          echo "Critical findings: $CRITICAL"
+          echo "High findings: $HIGH"
+
+          if (( HIGH > 0 || CRITICAL > 0 )); then
+            echo "::error::Infrastructure security checks failed."
+            exit 1
+          fi
+
+          echo "Infrastructure security checks passed."

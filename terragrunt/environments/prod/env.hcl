@@ -1,5 +1,6 @@
 locals {
-  environment = "prod"
+  manage_dev_boundaries = false
+  environment           = "prod"
 
   vpc_cidr = "10.200.0.0/16"
 

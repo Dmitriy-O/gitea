@@ -8,11 +8,26 @@ terraform {
   }
 }
 
-variable "subnet" { type = string }
-variable "sg" { type = string }
-variable "profile" { type = string }
-variable "runtime" { type = string }
-variable "ami" { type = string }
+variable "subnet" {
+  description = "Private application subnet."
+  type        = string
+}
+variable "sg" {
+  description = "Gitea application security group."
+  type        = string
+}
+variable "profile" {
+  description = "Dev instance profile."
+  type        = string
+}
+variable "runtime" {
+  description = "Rendered startup configuration with auto-start disabled."
+  type        = string
+}
+variable "ami" {
+  description = "Private Ansible Golden AMI ID."
+  type        = string
+}
 
 data "aws_ami" "lab" {
   owners = ["self"]
@@ -46,10 +61,13 @@ resource "aws_instance" "lab" {
   }
   lifecycle {
     precondition {
-      condition     = !data.aws_ami.lab.public && data.aws_ami.lab.architecture == "x86_64" && lookup(data.aws_ami.lab.tags, "Project", "") == "gitea" && var.profile == "gitea-dev-ec2"
+      condition     = !data.aws_ami.lab.public && data.aws_ami.lab.architecture == "x86_64" && lookup(data.aws_ami.lab.tags, "Bootstrap", "") == "ansible-v1" && lookup(data.aws_ami.lab.tags, "Project", "") == "gitea" && var.profile == "gitea-dev-ec2"
       error_message = "Expected a private Gitea image and the dev runtime profile."
     }
   }
 }
 
-output "instance_id" { value = aws_instance.lab.id }
+output "instance_id" {
+  description = "SSM target for private smoke tests."
+  value       = aws_instance.lab.id
+}

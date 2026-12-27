@@ -32,3 +32,17 @@ output "metric_namespace" {
   description = "CloudWatch metrics namespace."
   value       = local.metric_namespace
 }
+
+output "log_group_arns" {
+  description = "Application CloudWatch log group ARNs."
+
+  value = {
+    for name, group in aws_cloudwatch_log_group.application :
+    name => group.arn
+  }
+}
+
+output "log_retention_days" {
+  description = "Configured CloudWatch log retention period."
+  value       = var.environment == "prod" ? 30 : 7
+}

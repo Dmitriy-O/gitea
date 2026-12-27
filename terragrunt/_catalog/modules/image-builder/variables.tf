@@ -58,3 +58,9 @@ variable "permissions_boundary_arn" {
     error_message = "A valid Gitea image builder permissions boundary is required."
   }
 }
+
+variable "manage_dev_boundary" {
+  description = "Create the dev policy boundary in an operator-managed installation."
+  type        = bool
+  default     = false
+}

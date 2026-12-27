@@ -1,0 +1,34 @@
+---
+- name: Validate launch context
+  ansible.builtin.assert:
+    that:
+      - stage in ['dev', 'prod']
+      - parameter_path == '/gitea/' ~ stage ~ '/app'
+      - (stage == 'dev' and domain == 'localhost') or domain is match('^[a-z0-9.-]+[.][a-z]+$')
+
+- name: Read all pages of SSM settings
+  ansible.builtin.command:
+    argv: [aws, ssm, get-parameters-by-path, --path, "{{ parameter_path }}", --output, json]
+  register: ssm
+  changed_when: false
+
+- name: Index settings by name
+  ansible.builtin.set_fact:
+    app: "{{ app | default({}) | combine({item.Name.split('/')[-1]: item.Value}) }}"
+  loop: "{{ (ssm.stdout | from_json).Parameters }}"
+  loop_control:
+    label: "{{ item.Name }}"
+
+- name: Check endpoints before fetching credentials
+  ansible.builtin.assert:
+    that:
+      - app.environment == stage
+      - app.application_port == '3000'
+      - app.database_host is match('^[a-z0-9.-]+[.]us-east-1[.]rds[.]amazonaws[.]com$')
+      - app.database_port == '5432'
+      - app.database_name == 'gitea' and app.database_username == 'gitea_app'
+      - app.cache_host is match('^[a-z0-9.-]+[.]cache[.]amazonaws[.]com$')
+      - app.cache_port == '6379'
+      - app.s3_bucket == 'gitea-' ~ stage ~ '-objects-047472448571-us-east-1'
+      - app.efs_file_system_id is match('^fs-[a-f0-9]+$')
+      - app.efs_access_point_id is match('^fsap-[a-f0-9]+$')

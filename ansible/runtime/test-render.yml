@@ -1,0 +1,18 @@
+---
+- name: Test real settings and credential tasks against generated fixtures
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    parameter_path: "/gitea/{{ stage }}/app"
+    repo: /var/lib/gitea/repositories
+    database_secret_arn: database
+    application_secret_arn: application
+    metrics_secret_arn: metrics
+    cache_secret_arn: valkey
+  tasks:
+    - ansible.builtin.import_tasks: parameters.yml
+    - ansible.builtin.import_tasks: secrets.yml
+      no_log: true
+      diff: false

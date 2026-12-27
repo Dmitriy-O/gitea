@@ -1,0 +1,433 @@
+name: Infrastructure CI
+
+on:
+  pull_request:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infrastructure-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  AWS_EC2_METADATA_DISABLED: "true"
+
+jobs:
+  changes:
+    name: Detect affected infrastructure
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    outputs:
+      matrix: ${{ steps.detect.outputs.matrix }}
+      has_changes: ${{ steps.detect.outputs.has_changes }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Detect changed Terragrunt units
+        id: detect
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 .github/ci/changes.py
+
+  formatting:
+    uses: ./.github/workflows/check-formatting.yml
+
+  validation:
+    uses: ./.github/workflows/check-validation.yml
+
+  security:
+    uses: ./.github/workflows/check-security.yml
+
+  infrastructure-checks:
+      name: Infrastructure checks
+      runs-on: ubuntu-24.04
+
+      needs:
+        - changes
+        - formatting
+        - validation
+        - security
+
+      if: always()
+
+      permissions: {}
+
+      steps:
+        - name: Verify all required checks
+          env:
+            CHANGES: ${{ needs.changes.result }}
+            FORMATTING: ${{ needs.formatting.result }}
+            VALIDATION: ${{ needs.validation.result }}
+            SECURITY: ${{ needs.security.result }}
+
+          run: |
+            set -Eeuo pipefail
+
+            echo "Change detection: $CHANGES"
+            echo "Formatting: $FORMATTING"
+            echo "Validation: $VALIDATION"
+            echo "Security: $SECURITY"
+
+            test "$CHANGES" = success
+            test "$FORMATTING" = success
+            test "$VALIDATION" = success
+            test "$SECURITY" = success
+
+            echo "All infrastructure checks passed."
+  terragrunt-plan:
+    needs:
+      - changes
+      - infrastructure-checks
+
+    if: >-
+      needs.infrastructure-checks.result == 'success' &&
+      needs.changes.outputs.has_changes == 'true' &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor == 'Dmitriy-O' &&
+      vars.ENABLE_AWS_PLAN == 'true'
+
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/plan-units.yml
+    with:
+      matrix: ${{ needs.changes.outputs.matrix }}
+
+  plan-summary:
+    name: Aggregate Terraform plans
+
+    needs:
+      - changes
+      - terragrunt-plan
+
+    if: >-
+      always() &&
+      !cancelled() &&
+      needs.terragrunt-plan.result == 'success'
+
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    permissions:
+      actions: read
+
+    outputs:
+      report: ${{ steps.aggregate.outputs.report }}
+      additions: ${{ steps.aggregate.outputs.additions }}
+      changes: ${{ steps.aggregate.outputs.changes }}
+      destructions: ${{ steps.aggregate.outputs.destructions }}
+
+    steps:
+      - name: Download sanitized plan summaries
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: plan-summary-*
+          path: ${{ runner.temp }}/plan-summaries
+          merge-multiple: true
+
+      - name: Aggregate Terraform results
+        id: aggregate
+        shell: bash
+        env:
+          EXPECTED_MATRIX: ${{ needs.changes.outputs.matrix }}
+        run: |
+          set -Eeuo pipefail
+
+          cd "$RUNNER_TEMP/plan-summaries"
+
+          jq -s 'sort_by(.environment, .component)' \
+            summary-*.json > combined.json
+
+          jq -e '
+            all(.[];
+              (.environment == "dev" or .environment == "prod")
+              and (.component | test("^[a-z0-9-]+$"))
+              and ([.add, .change, .destroy] |
+                all(.[]; type == "number" and . >= 0 and . == floor))
+            )
+          ' combined.json > /dev/null
+
+          EXPECTED=$(jq -c '
+            .include |
+            map([.environment, .component]) |
+            sort
+          ' <<< "$EXPECTED_MATRIX")
+
+          ACTUAL=$(jq -c '
+            map([.environment, .component]) |
+            sort
+          ' combined.json)
+
+          if [[ "$EXPECTED" != "$ACTUAL" ]]; then
+            echo "::error::Missing or unexpected plan summaries"
+            exit 1
+          fi
+
+          ADD=$(jq '[.[].add] | add // 0' combined.json)
+          CHANGE=$(jq '[.[].change] | add // 0' combined.json)
+          DESTROY=$(jq '[.[].destroy] | add // 0' combined.json)
+
+          {
+            echo "additions=$ADD"
+            echo "changes=$CHANGE"
+            echo "destructions=$DESTROY"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Terraform Plan Results"
+            echo ""
+            echo "| Environment | Component | Add | Change | Destroy |"
+            echo "|---|---|---:|---:|---:|"
+
+            jq -r '
+              .[] |
+              "| \(.environment) | \(.component) | \(.add) | \(.change) | \(.destroy) |"
+            ' combined.json
+
+            echo "| **Total** | | **$ADD** | **$CHANGE** | **$DESTROY** |"
+
+          } > report.md
+
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+
+          {
+            echo "report<<PLAN_REPORT_END"
+            cat report.md
+            echo "PLAN_REPORT_END"
+          } >> "$GITHUB_OUTPUT"
+  pr-comment:
+    name: Publish infrastructure CI report
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    needs:
+      - changes
+      - formatting
+      - validation
+      - security
+      - infrastructure-checks
+      - terragrunt-plan
+      - plan-summary
+
+    if: >-
+      always() &&
+      !cancelled() &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]'
+
+    permissions:
+      pull-requests: write
+
+    steps:
+      - name: Create or update PR comment
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+
+          CHANGES: ${{ needs.changes.result }}
+          FORMATTING: ${{ needs.formatting.result }}
+          VALIDATION: ${{ needs.validation.result }}
+          SECURITY: ${{ needs.security.result }}
+          OVERALL: ${{ needs.infrastructure-checks.result }}
+
+          HIGH: ${{ needs.security.outputs.high }}
+          CRITICAL: ${{ needs.security.outputs.critical }}
+          PLAN_STATUS: ${{ needs.terragrunt-plan.result }}
+          PLAN_SUMMARY_STATUS: ${{ needs.plan-summary.result }}
+          PLAN_REPORT: ${{ needs.plan-summary.outputs.report }}
+          HAS_CHANGES: ${{ needs.changes.outputs.has_changes }}
+          PLAN_ENABLED: ${{ vars.ENABLE_AWS_PLAN }}
+
+        run: |
+          set -Eeuo pipefail
+
+          API="https://api.github.com/repos/$REPOSITORY"
+
+          MARKER="<!-- gitea-infrastructure-ci -->"
+
+          RUN_URL="https://github.com/$REPOSITORY/actions/runs/$RUN_ID"
+
+          if [[ "$OVERALL" == "success" ]]; then
+            RESULT="✅ Static infrastructure checks passed"
+          else
+            RESULT="❌ Infrastructure checks failed"
+          fi
+          if [[ "$OVERALL" != "success" ]]; then
+            PLAN_REPORT="❌ Plan blocked by static checks."
+
+          elif [[ "$HAS_CHANGES" != "true" ]]; then
+            PLAN_REPORT="No affected infrastructure components."
+
+          elif [[ "$PLAN_ENABLED" != "true" ]]; then
+            PLAN_REPORT="⏸️ AWS Plan is disabled."
+
+          elif [[ "$PLAN_STATUS" == "failure" ]]; then
+            PLAN_REPORT="❌ One or more Terraform plans failed."
+
+          elif [[ "$PLAN_STATUS" != "success" ]]; then
+            PLAN_REPORT="⚠️ Terraform Plan was skipped."
+
+          elif [[ "$PLAN_SUMMARY_STATUS" != "success" ]]; then
+            PLAN_REPORT="❌ Unable to generate plan summary."
+
+          fi
+          BODY=$(cat <<EOF
+          $MARKER
+          ## Gitea Infrastructure CI
+
+          **$RESULT**
+
+          Commit: \`${HEAD_SHA:0:7}\`
+
+          | Check | Result |
+          |---|---|
+          | Changed components | $CHANGES |
+          | Terraform / Terragrunt formatting | $FORMATTING |
+          | Terraform validation / TFLint | $VALIDATION |
+          | Trivy security scan | $SECURITY |
+
+          ### Security findings
+
+          | Severity | Count |
+          |---|---:|
+          | Critical | ${CRITICAL:-N/A} |
+          | High | ${HIGH:-N/A} |
+          ---
+
+          $PLAN_REPORT
+
+          ---
+          [View workflow and security report]($RUN_URL)
+
+          _Automatically generated by GitHub Actions._
+          EOF
+          )
+
+          PAYLOAD=$(jq -n \
+            --arg body "$BODY" \
+            '{body: $body}')
+
+          COMMENTS=$(curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "$API/issues/$PR_NUMBER/comments?per_page=100")
+
+          COMMENT_ID=$(jq -r \
+            --arg marker "$MARKER" \
+            '[.[] |
+              select(.user.login == "github-actions[bot]") |
+              select(.body | startswith($marker))
+            ] | last | .id // empty' <<< "$COMMENTS")
+
+          if [[ -n "$COMMENT_ID" ]]; then
+
+            echo "Updating existing CI comment"
+
+            curl --fail-with-body --silent --show-error \
+              -X PATCH \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              "$API/issues/comments/$COMMENT_ID" \
+              -d "$PAYLOAD" > /dev/null
+
+          else
+
+            echo "Creating CI comment"
+
+            curl --fail-with-body --silent --show-error \
+              -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              "$API/issues/$PR_NUMBER/comments" \
+              -d "$PAYLOAD" > /dev/null
+
+          fi
+  infrastructure-gate:
+    name: Infrastructure quality gate
+
+    needs:
+      - changes
+      - infrastructure-checks
+      - terragrunt-plan
+      - plan-summary
+
+    if: always()
+
+    runs-on: ubuntu-24.04
+
+    timeout-minutes: 5
+
+    permissions: {}
+
+    steps:
+      - name: Verify infrastructure pipeline
+        shell: bash
+        env:
+          STATIC_STATUS: ${{ needs.infrastructure-checks.result }}
+          PLAN_STATUS: ${{ needs.terragrunt-plan.result }}
+          SUMMARY_STATUS: ${{ needs.plan-summary.result }}
+          HAS_CHANGES: ${{ needs.changes.outputs.has_changes }}
+          ENABLE_AWS_PLAN: ${{ vars.ENABLE_AWS_PLAN }}
+
+        run: |
+          set -Eeuo pipefail
+
+          echo "Static validation: $STATIC_STATUS"
+          echo "Terraform plan: $PLAN_STATUS"
+          echo "Plan summary: $SUMMARY_STATUS"
+
+          if [[ "$STATIC_STATUS" != "success" ]]; then
+            echo "::error::Static infrastructure validation failed"
+            exit 1
+          fi
+
+          if [[ "$HAS_CHANGES" == "false" ]]; then
+            echo "No infrastructure changes detected"
+            exit 0
+          fi
+
+          if [[ "$HAS_CHANGES" != "true" ]]; then
+            echo "::error::Missing component detection result"
+            exit 1
+          fi
+
+          if [[ "$ENABLE_AWS_PLAN" != "true" ]]; then
+            echo "::error::AWS Plan is disabled. PR is not deployment-ready."
+            exit 1
+          fi
+
+          if [[ "$PLAN_STATUS" != "success" ]]; then
+            echo "::error::Terraform plan did not complete successfully"
+            exit 1
+          fi
+
+          if [[ "$SUMMARY_STATUS" != "success" ]]; then
+            echo "::error::Plan summary is missing"
+            exit 1
+          fi
+
+          echo "Infrastructure quality gate passed"

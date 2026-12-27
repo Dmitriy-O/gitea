@@ -48,3 +48,13 @@ terraform {
 }
 EOF_BACKEND
 }
+
+terraform {
+  before_hook "require_approved_environment" {
+    commands = ["apply"]
+    execute = [
+      "bash", "-ec",
+      "test \"$GITEA_CI_PREVIEW\" != true && { test '${local.environment}' != prod || test \"$GITEA_APPROVED_PROD\" = yes; }"
+    ]
+  }
+}

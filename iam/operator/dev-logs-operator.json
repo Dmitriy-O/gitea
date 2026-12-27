@@ -1,0 +1,85 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogGroup",
+        "logs:PutRetentionPolicy",
+        "logs:DescribeLogStreams",
+        "logs:ListTagsLogGroup",
+        "logs:TagLogGroup",
+        "logs:UntagLogGroup"
+      ],
+      "Resource": [
+        "arn:aws:logs:us-east-1:047472448571:log-group:/gitea/dev/application",
+        "arn:aws:logs:us-east-1:047472448571:log-group:/gitea/dev/system",
+        "arn:aws:logs:us-east-1:047472448571:log-group:/gitea/dev/bootstrap",
+        "arn:aws:logs:us-east-1:047472448571:log-group:/aws/lambda/gitea-dev-database-init",
+        "arn:aws:logs:us-east-1:047472448571:log-group:/gitea/dev/application:*",
+        "arn:aws:logs:us-east-1:047472448571:log-group:/gitea/dev/system:*",
+        "arn:aws:logs:us-east-1:047472448571:log-group:/gitea/dev/bootstrap:*",
+        "arn:aws:logs:us-east-1:047472448571:log-group:/aws/lambda/gitea-dev-database-init:*"
+      ]
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "logs:ListTagsForResource",
+        "logs:TagResource",
+        "logs:UntagResource"
+      ],
+      "Resource": [
+        "arn:aws:logs:us-east-1:047472448571:log-group:/gitea/dev/application",
+        "arn:aws:logs:us-east-1:047472448571:log-group:/gitea/dev/system",
+        "arn:aws:logs:us-east-1:047472448571:log-group:/gitea/dev/bootstrap",
+        "arn:aws:logs:us-east-1:047472448571:log-group:/aws/lambda/gitea-dev-database-init"
+      ]
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "logs:DescribeLogGroups",
+        "cloudwatch:DescribeAlarms",
+        "cloudwatch:ListMetrics",
+        "cloudwatch:GetMetricStatistics",
+        "acm:ListCertificates"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "us-east-1"
+        }
+      }
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "acm:DescribeCertificate",
+        "acm:ListTagsForCertificate"
+      ],
+      "Resource": "arn:aws:acm:us-east-1:047472448571:certificate/*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": "ssm:StartSession",
+      "Resource": "arn:aws:ssm:us-east-1::document/AWS-StartInteractiveCommand"
+    },
+    {
+      "Sid": "SimulateDevOperator",
+      "Effect": "Allow",
+      "Action": "iam:SimulatePrincipalPolicy",
+      "Resource": "arn:aws:iam::047472448571:user/terraform_lab_user"
+    },
+    {
+      "Sid": "InspectDevOperatorPolicy",
+      "Effect": "Allow",
+      "Action": [
+        "iam:GetGroupPolicy",
+        "iam:ListGroupPolicies",
+        "iam:ListAttachedGroupPolicies"
+      ],
+      "Resource": "arn:aws:iam::047472448571:group/GiteaDevOperators"
+    }
+  ]
+}

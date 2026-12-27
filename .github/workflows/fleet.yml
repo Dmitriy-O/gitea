@@ -1,0 +1,56 @@
+name: Verify or release existing DEV fleet
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        description: Plan only or release the reviewed image
+        options: [plan, release]
+        default: plan
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: gitea-release
+  cancel-in-progress: false
+jobs:
+  checks:
+    if: github.repository == 'Dmitriy-O/gitea' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/application.yml
+  static:
+    needs: checks
+    uses: ./.github/workflows/check-validation.yml
+  security:
+    needs: checks
+    uses: ./.github/workflows/check-security.yml
+  dev:
+    needs: [static, security]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    concurrency: gitea-deployment-dev
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Require independent approval of the scanned image
+        env:
+          APPROVED: ${{ vars.GITEA_APPROVED_DEV_AMI }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          if [ "$MODE" = release ]; then
+            test "$APPROVED" = ami-0e15ae5c924a9ad0d
+          fi
+      - uses: ./.github/actions/aws-release
+        with:
+          stage: dev
+      - name: Guard compute plan and verify the fleet
+        env:
+          GITEA_DEV_DOMAIN: ${{ vars.GITEA_DEV_DOMAIN }}
+          GITEA_AMI_ID: ami-0e15ae5c924a9ad0d
+          GITEA_CI_PREVIEW: 'false'
+          GITEA_DEV_NAT_MODE: single
+          MODE: ${{ inputs.mode }}
+        run: python3 .github/ci/fleet.py dev "$MODE"
