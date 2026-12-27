@@ -1,0 +1,122 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DeleteVpc",
+        "ec2:DeleteSubnet",
+        "ec2:DetachInternetGateway",
+        "ec2:DeleteInternetGateway",
+        "ec2:DeleteRoute",
+        "ec2:DisassociateRouteTable",
+        "ec2:DeleteRouteTable"
+      ],
+      "Resource": [
+        "arn:aws:ec2:us-east-1:047472448571:vpc/*",
+        "arn:aws:ec2:us-east-1:047472448571:subnet/*",
+        "arn:aws:ec2:us-east-1:047472448571:route-table/*",
+        "arn:aws:ec2:us-east-1:047472448571:internet-gateway/*"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "ec2:ResourceTag/Project": "gitea",
+          "ec2:ResourceTag/Environment": "prod",
+          "ec2:ResourceTag/ManagedBy": "Terraform"
+        }
+      }
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "ec2:ReleaseAddress",
+        "ec2:DeleteNatGateway"
+      ],
+      "Resource": [
+        "arn:aws:ec2:us-east-1:047472448571:elastic-ip/*",
+        "arn:aws:ec2:us-east-1:047472448571:natgateway/*"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "ec2:ResourceTag/Project": "gitea",
+          "ec2:ResourceTag/Environment": "prod",
+          "ec2:ResourceTag/ManagedBy": "Terraform"
+        }
+      }
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DeleteFlowLogs"
+      ],
+      "Resource": "arn:aws:ec2:us-east-1:047472448571:vpc-flow-log/*",
+      "Condition": {
+        "StringEquals": {
+          "ec2:ResourceTag/Project": "gitea",
+          "ec2:ResourceTag/Environment": "prod",
+          "ec2:ResourceTag/ManagedBy": "Terraform"
+        }
+      }
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "logs:DeleteLogGroup"
+      ],
+      "Resource": [
+        "arn:aws:logs:us-east-1:047472448571:log-group:/gitea/prod/vpc",
+        "arn:aws:logs:us-east-1:047472448571:log-group:/gitea/prod/vpc:*"
+      ]
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "iam:DeleteRolePolicy",
+        "iam:DeleteRole"
+      ],
+      "Resource": "arn:aws:iam::047472448571:role/gitea-prod-flow-logs"
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DeleteSecurityGroup"
+      ],
+      "Resource": "arn:aws:ec2:us-east-1:047472448571:security-group/*",
+      "Condition": {
+        "StringEquals": {
+          "ec2:ResourceTag/Project": "gitea",
+          "ec2:ResourceTag/Environment": "prod",
+          "ec2:ResourceTag/ManagedBy": "Terraform"
+        }
+      }
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DeleteVpcEndpoints"
+      ],
+      "Resource": "arn:aws:ec2:us-east-1:047472448571:vpc-endpoint/*",
+      "Condition": {
+        "StringEquals": {
+          "ec2:ResourceTag/Project": "gitea",
+          "ec2:ResourceTag/Environment": "prod",
+          "ec2:ResourceTag/ManagedBy": "Terraform"
+        }
+      }
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DisassociateAddress"
+      ],
+      "Resource": "arn:aws:ec2:us-east-1:047472448571:elastic-ip/*",
+      "Condition": {
+        "StringEquals": {
+          "ec2:ResourceTag/Project": "gitea",
+          "ec2:ResourceTag/Environment": "prod",
+          "ec2:ResourceTag/ManagedBy": "Terraform"
+        }
+      }
+    }
+  ]
+}

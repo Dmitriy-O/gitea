@@ -1,0 +1,49 @@
+name: PROD foundation
+on:
+  workflow_dispatch:
+    inputs:
+      unit:
+        type: choice
+        options: [network, security-groups]
+        description: One PROD unit
+        default: network
+        required: true
+      operation:
+        type: choice
+        options: [plan, create, plan-removal, remove]
+        description: Preview first. Removal includes VPC logs for the network unit.
+        default: plan
+        required: true
+      confirmation:
+        description: Only for writes, paste token from reviewed preview
+        required: false
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: gitea-release
+  cancel-in-progress: false
+jobs:
+  foundation:
+    if: github.repository == 'Dmitriy-O/gitea' && github.ref == 'refs/heads/main'
+    environment: prod
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      GITEA_CI_PREVIEW: 'false'
+      UNIT: ${{ inputs.unit }}
+      MODE: ${{ inputs.operation }}
+      CONFIRMATION: ${{ inputs.confirmation }}
+      WRITE_GATE: ${{ vars.PROD_FOUNDATION_GATE }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/aws-release
+        with:
+          stage: prod
+      - name: Review or execute one guarded plan
+        run: python3 .github/ci/prod_foundation.py
