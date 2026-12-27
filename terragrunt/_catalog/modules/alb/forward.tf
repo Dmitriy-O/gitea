@@ -8,7 +8,8 @@ resource "aws_cloudwatch_log_group" "access" {
 }
 
 resource "aws_iam_role" "forwarder" {
-  name = local.forwarder
+  name                 = local.forwarder
+  permissions_boundary = var.environment == "dev" ? "arn:aws:iam::${local.account_id}:policy/gitea-dev-access-boundary" : null
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
