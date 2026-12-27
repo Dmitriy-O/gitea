@@ -1,0 +1,40 @@
+name: PROD network plan
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: gitea-release
+  cancel-in-progress: false
+jobs:
+  network:
+    if: github.repository == 'Dmitriy-O/gitea' && github.ref == 'refs/heads/main'
+    environment: prod
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      GITEA_CI_PREVIEW: 'false'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/aws-release
+        with:
+          stage: prod
+      - name: Check AWS session and plan network only
+        working-directory: terragrunt/environments/prod/network
+        run: |
+          set -euo pipefail
+          echo "Commit: $GITHUB_SHA"
+          umask 077
+          arn="$(aws sts get-caller-identity --query Arn --output text)"
+          [[ "$arn" == arn:aws:sts::047472448571:assumed-role/gitea-apply-prod/* ]]
+          p="$RUNNER_TEMP/network.tfplan"
+          terragrunt run -- plan -input=false -lock-timeout=60s -out="$p"
+          terragrunt run -- show -json "$p" | python3 "$GITHUB_WORKSPACE/.github/ci/prod_network_guard.py"
+      - name: Remove local plan
+        if: always()
+        run: rm -f -- "$RUNNER_TEMP/network.tfplan"
